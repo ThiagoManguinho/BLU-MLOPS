@@ -29,3 +29,9 @@ scrape_configs:
     scrape_interval: 10s
     static_configs:
       - targets: ["estatisticas:9101"]
+
+  # Exportador de estacionamento (estado de cada vaga, permanência, ociosidade).
+  - job_name: blu_estacionamento
+    scrape_interval: 5s
+    static_configs:
+      - targets: ["estacionamento:9102"]

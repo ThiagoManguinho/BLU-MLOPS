@@ -26,10 +26,18 @@
   },
   "links": [
     {
-      "title": "BLU - Monitoramento",
+      "title": "BLU - Estacionamento",
+      "url": "/d/blu-estacionamento",
       "type": "link",
       "icon": "dashboard",
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "BLU - Monitoramento (técnico)",
       "url": "/d/blu-monitoramento",
+      "type": "link",
+      "icon": "dashboard",
       "keepTime": true,
       "targetBlank": false
     }

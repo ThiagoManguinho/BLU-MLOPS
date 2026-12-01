@@ -6,14 +6,16 @@
 #   - Prometheus (http://localhost:9090): coleta /metrics a cada 5 s, guarda o
 #     histórico por 15 dias (--storage.tsdb.retention.time) e avalia as regras
 #     de alerta de qualidade da imagem (monitoramento/alertas.yml);
-#   - Grafana (http://localhost:3001): painel "BLU - Monitoramento" já
-#     provisionado, sem login para ver (admin/admin para editar);
+#   - Grafana (http://localhost:3001): painéis já provisionados, com o
+#     "BLU - Estacionamento" como inicial, sem login para ver (admin/admin para editar);
 #   - Alertmanager (http://localhost:9093): recebe os alertas do Prometheus e
 #     manda o e-mail;
 #   - Mailpit (http://localhost:8025): caixa de e-mail local que recebe os
 #     e-mails de alerta quando o .env.alertas não aponta para um e-mail real;
 #   - estatisticas (http://localhost:9101/metrics): exportador de drift (KS,
-#     PSI e percentis exatos), mostrado no painel "BLU - Estatísticas (AV2)".
+#     PSI e percentis exatos), mostrado no painel "BLU - Estatísticas (AV2)";
+#   - estacionamento (http://localhost:9102/metrics): estado de cada vaga e
+#     operação (permanência, ociosidade, giro), no painel "BLU - Estacionamento".
 #
 # Tudo em contêiner:   just docker   (uma vez, e de novo se o código mudar)
 #                      just up       (= docker compose up -d)
@@ -69,10 +71,12 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/blu.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/blu_estacionamento.json
     volumes:
       - ./monitoramento/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoramento/grafana/dashboards:/etc/grafana/dashboards:ro
+      # Foto da maquete vazia, fundo do mapa de vagas (servida em /public/img/blu/).
+      - ./monitoramento/grafana/img:/usr/share/grafana/public/img/blu:ro
     depends_on:
       - prometheus
     restart: unless-stopped
@@ -118,6 +122,24 @@ services:
       - ./logs:/dados/logs:ro
       - ./estatisticas:/dados/estatisticas:ro
       - ./referencia:/dados/referencia:ro
+    restart: unless-stopped
+
+  estacionamento:
+    # Exportador de estacionamento (scripts/exportador_estacionamento.py): lê o
+    # log, associa cada detecção a uma das 7 vagas e expõe o estado de cada
+    # vaga, permanência, ociosidade e giro para o painel "BLU - Estacionamento".
+    # Usa a mesma imagem do exportador de drift.
+    build: ./monitoramento/exportador
+    image: blu_exportador_drift:latest
+    command: ["python", "-u", "/app/exportador_estacionamento.py"]
+    ports:
+      - "9102:9102"
+    environment:
+      BLU_LOG_PATH: /dados/logs/inferencias.jsonl
+      BLU_EST_RELER_MINUTOS: "30"
+    volumes:
+      - ./scripts:/app:ro
+      - ./logs:/dados/logs:ro
     restart: unless-stopped
 
 volumes:

@@ -68,7 +68,7 @@ up:
 
 # Sobe o monitoramento e os alertas, para o serviço rodando na máquina (`just serve`).
 monitor-up:
-    docker compose up -d prometheus grafana alertmanager mailpit estatisticas
+    docker compose up -d prometheus grafana alertmanager mailpit estatisticas estacionamento
 
 # Derruba os contêineres (o histórico do Prometheus fica no volume).
 down:
@@ -86,7 +86,7 @@ analisar:
 referencia *args:
     uv run python scripts/gerar_referencia.py {{args}}
 
-# --- Estatísticas de monitoramento (seção 9 do README) ------------------------
+# --- Estatísticas de monitoramento (seção 5 do README) ------------------------
 
 # Gera o conjunto de produção: 120 variações realistas das fotos de samples/.
 gerar-producao *args:
@@ -109,3 +109,11 @@ av2: gerar-producao
     uv run python scripts/submeter_conjunto.py --conjunto referencia --pasta train-maquete/images
     uv run python scripts/submeter_conjunto.py --conjunto producao --pasta dados/producao
     uv run python scripts/relatorio_estatisticas.py
+
+# --- Painel de estacionamento --------------------------------------------------
+
+# Exemplo: just simular --intervalo 2 --minutos 20
+#
+# Câmera simulada: manda uma foto da maquete a cada poucos segundos, com carros chegando e saindo.
+simular *args:
+    uv run python scripts/simular_camera.py {{args}}

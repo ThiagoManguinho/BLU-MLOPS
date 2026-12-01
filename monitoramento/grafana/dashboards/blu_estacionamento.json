@@ -1,0 +1,2387 @@
+{
+  "uid": "blu-estacionamento",
+  "title": "BLU - Estacionamento",
+  "description": "Situação atual e histórico das 7 vagas da maquete, a partir do que o modelo vê em cada foto da câmera.",
+  "tags": [
+    "blu",
+    "estacionamento"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "BLU - Monitoramento (técnico)",
+      "url": "/d/blu-monitoramento",
+      "type": "link",
+      "icon": "dashboard",
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "BLU - Estatísticas (AV2)",
+      "url": "/d/blu-estatisticas",
+      "type": "link",
+      "icon": "dashboard",
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Situação atual",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "canvas",
+      "title": "Mapa das vagas agora",
+      "description": "Cada círculo é uma vaga da maquete, na posição em que aparece na foto da câmera: verde livre, vermelho ocupada. O estado vem do modelo, vaga a vaga, na última foto recebida.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 9,
+        "h": 15
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_vaga_ocupada",
+          "legendFormat": "{{vaga}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "LIVRE",
+                  "index": 0
+                },
+                "1": {
+                  "text": "OCUPADA",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "inlineEditing": false,
+        "showAdvancedTypes": true,
+        "panZoom": false,
+        "infinitePan": false,
+        "root": {
+          "type": "frame",
+          "name": "Maquete",
+          "elements": [
+            {
+              "type": "ellipse",
+              "name": "A1",
+              "config": {
+                "text": {
+                  "fixed": "A1",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "A1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "A1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 27.4,
+                "top": 2.35,
+                "right": 59.6,
+                "bottom": 89.15
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "A2",
+              "config": {
+                "text": {
+                  "fixed": "A2",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "A2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "A2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 64.5,
+                "top": 2.75,
+                "right": 22.5,
+                "bottom": 88.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B1",
+              "config": {
+                "text": {
+                  "fixed": "B1",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 79.1,
+                "top": 28.75,
+                "right": 7.9,
+                "bottom": 62.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B2",
+              "config": {
+                "text": {
+                  "fixed": "B2",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 79.0,
+                "top": 42.75,
+                "right": 8.0,
+                "bottom": 48.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B3",
+              "config": {
+                "text": {
+                  "fixed": "B3",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B3",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B3",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 78.7,
+                "top": 55.95,
+                "right": 8.3,
+                "bottom": 35.55
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "C1",
+              "config": {
+                "text": {
+                  "fixed": "C1",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "C1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "C1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 17.9,
+                "top": 80.85,
+                "right": 69.1,
+                "bottom": 10.65
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "C2",
+              "config": {
+                "text": {
+                  "fixed": "C2",
+                  "mode": "fixed"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "C2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "C2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 39.3,
+                "top": 81.75,
+                "right": 47.7,
+                "bottom": 9.75
+              },
+              "connections": []
+            }
+          ],
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            },
+            "image": {
+              "fixed": "img/blu/maquete.jpg",
+              "mode": "fixed"
+            },
+            "size": "fill"
+          },
+          "border": {
+            "color": {
+              "fixed": "dark-green"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "placement": {
+            "left": 0,
+            "top": 0,
+            "width": 100,
+            "height": 100
+          },
+          "config": {},
+          "connections": []
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Vagas livres",
+      "description": "Vagas livres na última foto da câmera.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 1,
+        "w": 5,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_estacionamento_vagas{estado=\"livre\"}",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "text": {
+          "valueSize": 60
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Vagas ocupadas",
+      "description": "Vagas ocupadas na última foto da câmera.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 1,
+        "w": 5,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_estacionamento_vagas{estado=\"ocupada\"}",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "text": {
+          "valueSize": 60
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Última foto da câmera",
+      "description": "Há quanto tempo chegou a última foto. Se passar de 1 minuto, a câmera ou o serviço podem estar parados.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 1,
+        "w": 5,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "time() - blu_estacionamento_ultima_imagem_timestamp_segundos",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 30
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 6,
+      "type": "gauge",
+      "title": "Taxa de ocupação",
+      "description": "Vagas ocupadas ÷ vagas da maquete, na última foto. Verde até 60%, amarelo até 85%, vermelho acima (estacionamento quase cheio).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 6,
+        "w": 7,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_estacionamento_taxa_ocupacao",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.6
+              },
+              {
+                "color": "red",
+                "value": 0.85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true,
+        "minVizHeight": 75,
+        "minVizWidth": 75,
+        "sizing": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Vagas agora",
+      "description": "Estado de cada vaga e há quanto tempo está assim.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_vaga_ocupada * 1",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_vaga_estado_ha_segundos * 1",
+          "legendFormat": "",
+          "refId": "B",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "vaga": 0,
+              "Value #A": 1,
+              "Value #B": 2
+            },
+            "renameByName": {
+              "Value #A": "estado",
+              "Value #B": "há"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "vaga"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "estado"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "LIVRE",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "OCUPADA",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "há"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Histórico e operação (no período selecionado no topo)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Ocupação média",
+      "description": "Média da taxa de ocupação no período.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "avg_over_time(blu_estacionamento_taxa_ocupacao[$__range])",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Pico de ocupação",
+      "description": "Maior taxa de ocupação no período.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 17,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "max_over_time(blu_estacionamento_taxa_ocupacao[$__range])",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.6
+              },
+              {
+                "color": "red",
+                "value": 0.85
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Permanência média",
+      "description": "Quanto tempo, em média, um carro fica parado na vaga (intervalos completos, todas as vagas, últimos 200 por vaga).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 17,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_estacionamento_permanencia_media_segundos / 60",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "m",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Ociosidade média",
+      "description": "Quanto tempo, em média, uma vaga fica livre até chegar o próximo carro.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_estacionamento_ociosidade_media_segundos / 60",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "m",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Chegadas no período",
+      "description": "Carros que estacionaram, somando todas as vagas (giro).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 17,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "sum(increase(blu_vaga_chegadas_total[$__range]))",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Vaga mais disputada",
+      "description": "A vaga com mais chegadas no período.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 17,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "topk(1, increase(blu_vaga_chegadas_total[$__range]))",
+          "legendFormat": "{{vaga}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "center",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Taxa de ocupação ao longo do tempo",
+      "description": "Fração das vagas ocupadas em cada foto. As linhas tracejadas marcam 60% e 85%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_estacionamento_taxa_ocupacao",
+          "legendFormat": "ocupação",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.6
+              },
+              {
+                "color": "red",
+                "value": 0.85
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 20,
+            "lineInterpolation": "stepAfter",
+            "showPoints": "never",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "state-timeline",
+      "title": "Linha do tempo de cada vaga",
+      "description": "Uma faixa por vaga: verde livre, vermelho ocupada. Cada bloco vermelho é um carro; o comprimento é a permanência.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_vaga_ocupada",
+          "legendFormat": "{{vaga}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "LIVRE",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "OCUPADA",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "alignValue": "left",
+        "rowHeight": 0.85,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "canvas",
+      "title": "Mapa de calor: % do tempo ocupada",
+      "description": "Fração do período em que cada vaga ficou ocupada. Verde: pouco usada; vermelho: quase sempre ocupada.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 8,
+        "h": 13
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "increase(blu_vaga_ocupada_segundos_total[$__range]) / increase(blu_vaga_observada_segundos_total[$__range])",
+          "legendFormat": "{{vaga}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 0,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "continuous-GrYlRd"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "inlineEditing": false,
+        "showAdvancedTypes": true,
+        "panZoom": false,
+        "infinitePan": false,
+        "root": {
+          "type": "frame",
+          "name": "Maquete",
+          "elements": [
+            {
+              "type": "ellipse",
+              "name": "A1",
+              "config": {
+                "text": {
+                  "field": "A1",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "A1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "A1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 27.4,
+                "top": 2.35,
+                "right": 59.6,
+                "bottom": 89.15
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "A2",
+              "config": {
+                "text": {
+                  "field": "A2",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "A2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "A2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 64.5,
+                "top": 2.75,
+                "right": 22.5,
+                "bottom": 88.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B1",
+              "config": {
+                "text": {
+                  "field": "B1",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 79.1,
+                "top": 28.75,
+                "right": 7.9,
+                "bottom": 62.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B2",
+              "config": {
+                "text": {
+                  "field": "B2",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 79.0,
+                "top": 42.75,
+                "right": 8.0,
+                "bottom": 48.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B3",
+              "config": {
+                "text": {
+                  "field": "B3",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B3",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B3",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 78.7,
+                "top": 55.95,
+                "right": 8.3,
+                "bottom": 35.55
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "C1",
+              "config": {
+                "text": {
+                  "field": "C1",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "C1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "C1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 17.9,
+                "top": 80.85,
+                "right": 69.1,
+                "bottom": 10.65
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "C2",
+              "config": {
+                "text": {
+                  "field": "C2",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "C2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "C2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 39.3,
+                "top": 81.75,
+                "right": 47.7,
+                "bottom": 9.75
+              },
+              "connections": []
+            }
+          ],
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            },
+            "image": {
+              "fixed": "img/blu/maquete.jpg",
+              "mode": "fixed"
+            },
+            "size": "fill"
+          },
+          "border": {
+            "color": {
+              "fixed": "dark-green"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "placement": {
+            "left": 0,
+            "top": 0,
+            "width": 100,
+            "height": 100
+          },
+          "config": {},
+          "connections": []
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "canvas",
+      "title": "Mapa de calor: chegadas por vaga (giro)",
+      "description": "Quantos carros estacionaram em cada vaga no período. Mais escuro: vaga mais disputada.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 31,
+        "w": 8,
+        "h": 13
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "increase(blu_vaga_chegadas_total[$__range])",
+          "legendFormat": "{{vaga}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "continuous-YlRd"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "inlineEditing": false,
+        "showAdvancedTypes": true,
+        "panZoom": false,
+        "infinitePan": false,
+        "root": {
+          "type": "frame",
+          "name": "Maquete",
+          "elements": [
+            {
+              "type": "ellipse",
+              "name": "A1",
+              "config": {
+                "text": {
+                  "field": "A1",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "A1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "A1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 27.4,
+                "top": 2.35,
+                "right": 59.6,
+                "bottom": 89.15
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "A2",
+              "config": {
+                "text": {
+                  "field": "A2",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "A2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "A2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 64.5,
+                "top": 2.75,
+                "right": 22.5,
+                "bottom": 88.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B1",
+              "config": {
+                "text": {
+                  "field": "B1",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 79.1,
+                "top": 28.75,
+                "right": 7.9,
+                "bottom": 62.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B2",
+              "config": {
+                "text": {
+                  "field": "B2",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 79.0,
+                "top": 42.75,
+                "right": 8.0,
+                "bottom": 48.75
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "B3",
+              "config": {
+                "text": {
+                  "field": "B3",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "B3",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "B3",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 78.7,
+                "top": 55.95,
+                "right": 8.3,
+                "bottom": 35.55
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "C1",
+              "config": {
+                "text": {
+                  "field": "C1",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "C1",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "C1",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 17.9,
+                "top": 80.85,
+                "right": 69.1,
+                "bottom": 10.65
+              },
+              "connections": []
+            },
+            {
+              "type": "ellipse",
+              "name": "C2",
+              "config": {
+                "text": {
+                  "field": "C2",
+                  "mode": "field"
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#111111"
+                },
+                "size": 14,
+                "backgroundColor": {
+                  "field": "C2",
+                  "fixed": "#808080"
+                },
+                "borderColor": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "background": {
+                "color": {
+                  "field": "C2",
+                  "fixed": "#808080"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "width": 2
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "placement": {
+                "left": 39.3,
+                "top": 81.75,
+                "right": 47.7,
+                "bottom": 9.75
+              },
+              "connections": []
+            }
+          ],
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            },
+            "image": {
+              "fixed": "img/blu/maquete.jpg",
+              "mode": "fixed"
+            },
+            "size": "fill"
+          },
+          "border": {
+            "color": {
+              "fixed": "dark-green"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "placement": {
+            "left": 0,
+            "top": 0,
+            "width": 100,
+            "height": 100
+          },
+          "config": {},
+          "connections": []
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "barchart",
+      "title": "Permanência e ociosidade médias por vaga",
+      "description": "Permanência: quanto tempo os carros ficam. Ociosidade: quanto tempo a vaga espera livre. Vaga com ociosidade baixa é muito procurada.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-blu"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 31,
+        "w": 8,
+        "h": 13
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_vaga_permanencia_media_segundos / 60",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-blu"
+          },
+          "expr": "blu_vaga_ociosidade_media_segundos / 60",
+          "legendFormat": "",
+          "refId": "B",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "permanência",
+              "Value #B": "ociosidade"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "vaga"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "decimals": 1,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "permanência"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ociosidade"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "vaga",
+        "showValue": "auto",
+        "groupWidth": 0.75,
+        "barWidth": 0.9,
+        "stacking": "none",
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}

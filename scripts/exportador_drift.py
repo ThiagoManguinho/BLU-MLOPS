@@ -41,6 +41,7 @@ from _estatisticas import (
     percentis,
     psi_categorico,
 )
+from _leitor_log import LeitorLog
 from prometheus_client import Gauge, start_http_server
 
 LOG = Path(os.environ.get("BLU_LOG_PATH", "logs/inferencias.jsonl"))
@@ -125,36 +126,6 @@ def carregar_referencia() -> tuple[np.ndarray, np.ndarray, str]:
                     ocupadas.append(int(saida["ocupadas"]))
         origem = str(REFERENCIA_JSONL)
     return np.array(nitidez), np.array(ocupadas), origem
-
-
-# --- Leitura do log, só o que é novo ---------------------------------------------
-
-
-class LeitorLog:
-    """Lê o log aos poucos, do ponto onde parou. Se o arquivo encolher (foi
-    rotacionado para `.1` e começou de novo), volta ao início."""
-
-    def __init__(self, caminho: Path):
-        self.caminho = caminho
-        self.posicao = 0
-
-    def novas_linhas(self) -> list[dict]:
-        if not self.caminho.exists():
-            return []
-        if self.caminho.stat().st_size < self.posicao:
-            self.posicao = 0
-        registros = []
-        with self.caminho.open("rb") as arquivo:
-            arquivo.seek(self.posicao)
-            for bruta in arquivo:
-                if not bruta.endswith(b"\n"):
-                    break  # linha ainda sendo escrita; lê na próxima vez
-                self.posicao += len(bruta)
-                try:
-                    registros.append(json.loads(bruta))
-                except json.JSONDecodeError:
-                    continue
-        return registros
 
 
 # --- Cálculo --------------------------------------------------------------------
