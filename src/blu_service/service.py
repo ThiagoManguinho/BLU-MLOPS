@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import bentoml
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import WrapValidator
 
 from . import model, monitoramento
@@ -44,12 +44,15 @@ class _ModeloIndisponivel(Exception):
         self.detalhe = detalhe
 
 
-def _avaliar(imagem: Image.Image, ctx: bentoml.Context) -> ResultadoOcupacao:
+def _avaliar(
+    imagem: Image.Image, ctx: bentoml.Context
+) -> tuple[ResultadoOcupacao, Image.Image]:
 
     """Classifica a imagem já recebida pelo BentoML e registra o que entrou e
-    o que saiu no log de monitoramento. Levanta as exceções acima em caso de
-    erro, para que cada endpoint decida como respondê-las (JSON de erro no
-    endpoint de JSON, imagem de erro não faz sentido no endpoint de imagem)."""
+    o que saiu no log de monitoramento. Devolve o resultado e a imagem já na
+    orientação correta. Levanta as exceções acima em caso de erro, para que
+    cada endpoint decida como respondê-las (JSON de erro no endpoint de JSON,
+    imagem de erro não faz sentido no endpoint de imagem)."""
 
     # Dicionário criado pelo MiddlewareRegistro para este pedido; ele grava a
     # linha de log quando a resposta sai. Sem o middleware, vira um rascunho.
@@ -57,8 +60,12 @@ def _avaliar(imagem: Image.Image, ctx: bentoml.Context) -> ResultadoOcupacao:
 
     # O BentoML já abriu o arquivo como imagem PIL, mas o PIL só decodifica os
     # pixels sob demanda: um JPEG truncado passa pela abertura e só falha aqui.
+    # Fotos de celular costumam guardar a rotação só no EXIF; sem o
+    # exif_transpose, o modelo veria a foto deitada e as posições das vagas
+    # (usadas no painel de estacionamento) sairiam trocadas.
     try:
         imagem.load()
+        imagem = ImageOps.exif_transpose(imagem)
     except (UnidentifiedImageError, OSError) as erro:
         registro["erro"] = {"codigo": "arquivo_invalido", "detalhe": str(erro)}
         raise _ImagemInvalida(str(erro)) from erro
@@ -81,7 +88,7 @@ def _avaliar(imagem: Image.Image, ctx: bentoml.Context) -> ResultadoOcupacao:
     registro["saida"] = saida
     registro["alertas"] = motivos
     monitoramento.atualizar_metricas(ctx.request.url.path, entrada, saida, motivos)
-    return resultado
+    return resultado, imagem
 
 
 @bentoml.service(name="blu_service")
@@ -110,7 +117,7 @@ class BluService:
         """
         
         try:
-            resultado = _avaliar(imagem, ctx)
+            resultado, _ = _avaliar(imagem, ctx)
         except _ImagemInvalida as erro:
             ctx.response.status_code = 400
             return {"erro": "arquivo_invalido", "detalhe": erro.detalhe}
@@ -156,7 +163,7 @@ class BluService:
         """
         
         try:
-            resultado = _avaliar(imagem, ctx)
+            resultado, imagem = _avaliar(imagem, ctx)
         except (_ImagemInvalida, _ModeloIndisponivel):
             
             ctx.response.status_code = 400

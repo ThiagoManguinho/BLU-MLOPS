@@ -1,910 +1,719 @@
 # BLU — Serviço de detecção de ocupação de vagas
 
-Vertente MLOps do projeto BLU: uma API que recebe uma imagem de estacionamento
-e devolve o estado de cada vaga (LIVRE ou OCUPADA), servida com BentoML sobre
-um modelo YOLOv8-OBB treinado pela equipe.
+API que recebe a foto de um estacionamento (uma maquete com 7 vagas) e devolve
+o estado de cada vaga, **LIVRE** ou **OCUPADA**. O modelo é um YOLOv8n-OBB
+treinado pela equipe e servido com BentoML. O projeto inclui monitoramento
+completo: log em arquivo, `/metrics`, Prometheus, Grafana (com um painel do
+estacionamento vaga a vaga), alertas por e-mail e análise de drift.
 
-## Visão geral: arquitetura e fluxo
+**Navegação:**
+[1. Visão geral](#1-visão-geral) ·
+[2. Como executar](#2-como-executar) ·
+[3. API](#3-api) ·
+[4. Monitoramento](#4-monitoramento-av2-parte-1) ·
+[5. Estatísticas e drift](#5-estatísticas-de-monitoramento-av2-parte-2) ·
+[6. Estrutura](#6-estrutura-do-repositório) ·
+[7. Diferenciais](#7-diferenciais) ·
+[8. Uso de IA](#8-uso-de-ia) ·
+[9. Licença](#9-licença)
+
+**Entregas da AV2:** relatório em [`docs/relatorio_av2.pdf`](docs/relatorio_av2.pdf) ·
+manual dos scripts em [`scripts/README.md`](scripts/README.md) · como ler o
+`/metrics` em [`docs/metrics.md`](docs/metrics.md).
+
+---
+
+## 1. Visão geral
+
+O serviço apoia duas decisões do Project Charter do BLU:
+- **Gestor de mobilidade** (foco principal): ver o padrão de ocupação de uma
+  região para decidir sobre ampliação, reorganização ou fiscalização;
+- **Motorista:** decidir se vale ir até uma vaga sinalizada como livre.
+
+O serviço só fornece o estado de cada vaga; a decisão é humana. A unidade de
+análise é a vaga: o modelo não lê placas nem identifica veículos.
+
+![Painel BLU - Estacionamento com a câmera simulada](docs/img/estacionamento.jpg)
+
+<details>
+<summary><b>Arquitetura</b></summary>
 
 ```mermaid
 flowchart LR
-    subgraph entrada["1. Quem envia imagens"]
+    subgraph entrada["Quem envia imagens"]
         direction TB
-        cliente["curl / Swagger<br/>(seções 3 e 4)"]
-        carga["just carga<br/>pedidos de teste"]
+        cliente["curl / Swagger"]
+        carga["just carga / just av2"]
+        camera["just simular<br/>câmera simulada"]
     end
 
-    subgraph servico["2. Serviço BentoML: contêiner blu, porta 3000"]
+    subgraph servico["Serviço BentoML: porta 3000"]
         direction TB
         middleware["MiddlewareRegistro<br/>request_id + latência"]
-        endpoints["Endpoints de inferência<br/>prever_ocupacao<br/>prever_ocupacao_imagem"]
-        modelo["Modelo YOLOv8n-OBB<br/>best.pt"]
+        endpoints["/prever_ocupacao<br/>/prever_ocupacao_imagem"]
+        modelo["YOLOv8n-OBB<br/>best.pt"]
         metrics["GET /metrics<br/>bentoml_* e blu_*"]
-        middleware --> endpoints
-        endpoints --> modelo
-        endpoints -->|métricas blu_*| metrics
+        middleware --> endpoints --> modelo
+        endpoints --> metrics
     end
 
-    subgraph monitor["3. Monitoramento e alertas: contêineres"]
+    subgraph monitor["Monitoramento: contêineres"]
         direction TB
-        prometheus["Prometheus, porta 9090<br/>coleta a cada 5 s, guarda 15 dias<br/>avalia as regras de alerta"]
-        grafana["Grafana, porta 3001<br/>painel BLU"]
-        alertmanager["Alertmanager, porta 9093<br/>agrupa e envia"]
-        mailpit["E-mail<br/>Mailpit, porta 8025, ou SMTP real"]
-        prometheus -->|consultado pelo| grafana
-        prometheus -->|alerta de câmera| alertmanager
-        alertmanager -->|e-mail| mailpit
+        prometheus["Prometheus :9090<br/>histórico 15 dias + regras de alerta"]
+        grafana["Grafana :3001<br/>3 dashboards"]
+        alertmanager["Alertmanager :9093"]
+        mailpit["Mailpit :8025<br/>e-mail local"]
+        drift["Exportador de drift :9101<br/>KS, PSI, percentis"]
+        vagas["Exportador de estacionamento :9102<br/>estado de cada vaga"]
+        prometheus --> grafana
+        drift --> prometheus
+        vagas --> prometheus
+        prometheus --> alertmanager --> mailpit
     end
 
-    subgraph arquivos["4. Arquivos e análise: sua máquina"]
-        direction TB
-        ref[("referencia/<br/>245 fotos de treino")]
-        log[("logs/inferencias.jsonl<br/>1 linha por pedido")]
-        analisar["just analisar<br/>KS, PSI, histogramas, boxplots"]
-        planilha["just planilha<br/>docs/analise_metrics.xlsx"]
-        ref --> analisar
-        log --> analisar
-    end
+    log[("logs/inferencias.jsonl<br/>1 linha por pedido")]
 
-    cliente -->|POST com a imagem| middleware
-    carga -->|POST com a imagem| middleware
-    middleware -->|grava a linha do pedido| log
-    metrics -->|lido a cada 5 s| prometheus
-    metrics -->|foto do momento| planilha
+    cliente --> middleware
+    carga --> middleware
+    camera --> middleware
+    middleware --> log
+    log --> drift
+    log --> vagas
+    metrics --> prometheus
 ```
 
-### O caminho de um pedido
+</details>
 
-1. O cliente (curl, Swagger ou `just carga`) envia a foto em `POST
-   /prever_ocupacao` ou `/prever_ocupacao_imagem` (`multipart/form-data`,
-   campo `imagem`) para a porta 3000.
-2. O **`MiddlewareRegistro`** (`src/blu_service/monitoramento.py`) recebe o
-   pedido primeiro: cria um `request_id` e começa a medir o tempo.
-3. O **BentoML** abre o arquivo como imagem PIL. Se não for imagem, responde
-   **400** ali mesmo; o pedido ainda assim vai para o log (passo 7).
-4. O **endpoint** (`src/blu_service/service.py`) faz a análise:
-   - mede a imagem: luminância, contraste, nitidez e histograma;
-   - roda o **modelo** (`model.py`): caixas `vaga` e `carro`;
-   - aplica a **regra de negócio** (`logic.py`): `vaga` vira LIVRE e `carro`
-     vira OCUPADA, com contagem e taxa de ocupação;
-   - resume a saída (vagas, confiança) e marca a imagem como suspeita se
-     estiver borrada, escura, estourada ou sem as 7 vagas;
-   - atualiza as métricas `blu_*` do `/metrics`.
-5. A **resposta** volta ao cliente: JSON ou imagem anotada (`render.py`), com o
-   cabeçalho `X-Request-ID`.
-6. O **BentoML** atualiza as próprias métricas no `/metrics`: contagem por
-   código HTTP e histograma de latência.
-7. O **middleware** grava **uma linha** em `logs/inferencias.jsonl` com tudo o
-   que entrou e saiu, o status e a latência total.
-8. A cada 5 s, o **Prometheus** lê o `/metrics` e guarda o histórico. O
-   **Grafana** consulta o Prometheus e atualiza o painel.
-9. O **Prometheus** também avalia as regras de alerta
-   (`monitoramento/alertas.yml`). Se mais de 30% das imagens dos últimos 5
-   minutos estiverem borradas, escuras ou estouradas, o que indica um provável
-   problema na câmera, ele avisa o **Alertmanager**, que manda um **e-mail**
-   para a equipe.
+<details>
+<summary><b>O caminho de um pedido</b></summary>
 
-Depois, fora do caminho do pedido:
-- `just analisar` compara o log com a referência (fotos de treino) por KS e
-  PSI;
-- `just planilha` transforma uma foto do `/metrics` em histograma, boxplot e
-  taxa de erros.
+1. O cliente envia a foto em `POST /prever_ocupacao` (ou `_imagem`), campo
+   `imagem`, `multipart/form-data`.
+2. O `MiddlewareRegistro` cria um `request_id` e começa a medir o tempo.
+3. O BentoML abre a imagem. Se não for imagem, responde **400** (o pedido
+   ainda vai para o log).
+4. O endpoint mede a imagem (luminância, nitidez, histograma), roda o modelo,
+   aplica a regra de negócio (`vaga` → LIVRE, `carro` → OCUPADA) e atualiza
+   as métricas `blu_*`.
+5. A resposta volta com o cabeçalho `X-Request-ID`.
+6. O middleware grava **uma linha** em `logs/inferencias.jsonl` com o que
+   entrou, o que saiu, o status e a latência.
+7. O Prometheus coleta o `/metrics` a cada 5 s, avalia as regras de alerta e,
+   se a câmera parecer com defeito, o Alertmanager manda um e-mail.
+8. Dois exportadores leem o log: o de **estacionamento** associa cada
+   detecção a uma das 7 vagas pela posição na foto e acompanha o estado de
+   cada vaga (permanência, ociosidade, giro); o de **drift** calcula KS, PSI
+   e percentis. O Grafana mostra os dois.
 
-### Onde cada informação fica
+</details>
 
-| Onde | O que guarda | Para que serve | Por quanto tempo |
-|---|---|---|---|
-| `logs/inferencias.jsonl` | cada pedido, com o que entrou e saiu | investigar um pedido; histogramas, boxplots, KS/PSI | até 6 arquivos de 10 MB |
-| `GET /metrics` | totais desde que o serviço subiu | foto do momento; planilha | até o serviço reiniciar |
-| Prometheus | o `/metrics` a cada 5 s | evolução no tempo, taxas por minuto | 15 dias |
-| Grafana | nada (consulta o Prometheus) | painel ao vivo | — |
-| Alertmanager | alertas ativos e silêncios | avisar a equipe por e-mail | enquanto o contêiner existir |
-| Mailpit | e-mails de alerta (caixa local) | ver os e-mails sem conta de e-mail | até o contêiner ser recriado |
+<details>
+<summary><b>Onde cada informação fica e por quanto tempo</b></summary>
 
-### Dois modos de rodar
-
-| | Tudo em contêiner (recomendado) | Serviço na máquina |
+| Onde | O que guarda | Retenção |
 |---|---|---|
-| Subir | `just docker` (1ª vez) + `just up` | `just serve` + `just monitor-up` |
-| Serviço | contêiner `blu`, porta 3000 | processo local, porta 3000 |
-| Prometheus, Grafana, Alertmanager, Mailpit | contêineres, portas 9090, 3001, 9093 e 8025 | contêineres, portas 9090, 3001, 9093 e 8025 |
-| Log | `./logs/inferencias.jsonl` (pasta montada) | `./logs/inferencias.jsonl` |
-| Parar | `just down` | Ctrl+C no `serve` + `just down` |
+| `logs/inferencias.jsonl` | cada pedido: entrada, saída, status, latência | 6 arquivos de 10 MB (~25 mil pedidos) |
+| `GET /metrics` | contadores e histogramas desde que o serviço subiu | zera ao reiniciar |
+| Prometheus | o `/metrics` a cada 5 s | 15 dias (volume `prometheus-dados`) |
+| Grafana | nada; consulta o Prometheus | — |
+| `estatisticas/` | respostas e relatório da AV2 (CSV, PNG, MD) | versionado no git |
 
-Os dois usam a porta 3000, então não rode os dois ao mesmo tempo. O passo a
-passo completo do monitoramento está na [seção 6](#6-monitoramento-log-em-arquivo-metrics-prometheus-e-grafana),
-os alertas por e-mail na [seção 6.6](#66-alertas-por-e-mail-problema-na-câmera),
-e a lista de arquivos, em [Estrutura do repositório](#estrutura-do-repositório).
+</details>
 
-## 1. O que este serviço apoia
+<details>
+<summary><b>O modelo</b></summary>
 
-O Project Charter do BLU (Entendimento do Negócio, fase de Otimização)
-descreve duas decisões apoiadas por este sistema:
+- **YOLOv8n-OBB** (caixas orientadas), ultralytics `8.4.60`, a partir dos pesos
+  pré-treinados `yolov8n-obb.pt`.
+- Fine-tuning pela equipe, em CPU, com 245 fotos da maquete
+  (`train-maquete/`), 2 classes: `0: vaga` → LIVRE e `1: carro` → OCUPADA. O
+  modelo já classifica o estado da vaga; o serviço só traduz a classe
+  (`src/blu_service/logic.py`).
+- `best.pt` é versionado. Os datasets (`train-maquete/`, `valid-maquete/`)
+  não são, por tamanho. **Atenção:** as 25 imagens de `valid-maquete/` são as
+  mesmas de `train-maquete/`, então a validação não mediu generalização.
 
-- **Gestor de mobilidade** (foco principal): consulta o padrão de ocupação de
-  uma via ou região para decidir se ela precisa de ampliação, reorganização
-  de vagas ou fiscalização mais intensa.
-- **Motorista** (foco secundário): decide se vale a pena se deslocar até uma
-  vaga sinalizada como livre.
+</details>
 
-Em nenhum dos dois casos o serviço age sozinho. Ele produz o `estado_vaga`
-(LIVRE/OCUPADA) por leitura de imagem — o insumo de dados sobre o qual a
-decisão humana é tomada, não a decisão em si. Cobrança automática, aplicação
-de multa e identificação de motorista/veículo estão fora do escopo.
+---
 
-A unidade de análise é a vaga, não o veículo: o modelo não reconhece placas
-nem identifica carros individualmente, apenas classifica o estado de cada
-vaga na imagem.
+## 2. Como executar
 
-## 2. Do clone à primeira predição
-
-**Pré-requisitos:** `git` e **Python 3.11 ou superior** já instalado na
-máquina. 
-
-Clone o repositório e instale o `uv` pelo
-[requirements.txt](requirements.txt):
+**Pré-requisitos:** `git`, **Python 3.11+** e **Docker** (para o modo
+recomendado).
 
 ```bash
 git clone <url-do-repositorio>
 cd BLU-MLOPS
-
-# Linux / macOS
-python3 -m pip install --user -r requirements.txt
-
-# Windows (PowerShell)
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt   # instala o uv
+uv sync                                     # cria o .venv e instala tudo (inclui o just)
 ```
 
-Confira se ficou no PATH:
+Todos os comandos abaixo usam `uv run just <receita>`. Com o `.venv` ativado,
+basta `just <receita>`. Cada receita é um atalho para um comando do
+[`justfile`](justfile).
+
+### Subir tudo em contêiner (recomendado)
 
 ```bash
-uv --version
+uv run just docker   # gera a imagem do serviço (1ª vez ou se o código mudar; alguns minutos)
+uv run just up       # sobe os 6 contêineres
+uv run just down     # derruba (o histórico do Prometheus fica no volume)
 ```
 
-> Se aparecer "comando não encontrado" ou "não é reconhecido", **feche e
-> reabra o terminal**. No Linux, se continuar, adicione `~/.local/bin` ao PATH
-> com `export PATH="$HOME/.local/bin:$PATH"`.
->
-> Em Debian 12+/Ubuntu 23.04+ o pip pode recusar com
-> `externally-managed-environment`. Nesse caso use
-> `python3 -m pip install --user --break-system-packages -r requirements.txt`.
-> O comando instala só para o seu usuário e não mexe nos pacotes do sistema.
-> Outra opção é o instalador oficial, que dispensa o Python:
-> `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+| Endereço | O que é |
+|---|---|
+| http://localhost:3000 | serviço e Swagger |
+| http://localhost:3001 | Grafana: **BLU - Estacionamento** (inicial), **BLU - Monitoramento (técnico)** e **BLU - Estatísticas (AV2)** (sem login; admin/admin para editar) |
+| http://localhost:9090 | Prometheus (`/targets`, `/alerts`) |
+| http://localhost:9093 | Alertmanager |
+| http://localhost:8025 | Mailpit, onde chegam os e-mails de alerta |
+| http://localhost:9101/metrics | exportador de drift |
+| http://localhost:9102/metrics | exportador de estacionamento |
 
-Instale as dependências do projeto:
+O log do serviço aparece em `logs/inferencias.jsonl`, na pasta do repositório.
+
+<details>
+<summary><b>Rodar o serviço sem Docker</b></summary>
 
 ```bash
-uv sync
+uv run just serve        # serviço na porta 3000
+uv run just monitor-up   # só o monitoramento em contêiner
 ```
 
-Esse único comando cria o ambiente virtual em **`.venv/`** (usando o Python que
-já está na sua máquina) e instala tudo que está fixado no `uv.lock` — incluindo
-o [just](https://github.com/casey/just), via o pacote `rust-just`. **Não é
-preciso criar a venv antes**: o `uv sync` faz isso por você, e criar uma à mão
-pode acabar apontando para uma versão de Python diferente da que o projeto
-espera.
+O Swagger fica disponível quando o log mostrar `Service blu_service
+initialized`. Não rode este modo junto com o `just up`: os dois usam a
+porta 3000.
 
-Tempo esperado: **~2–5 minutos** na primeira vez, quase instantâneo nas
-seguintes. O volume vem das dependências de visão computacional — o ambiente
-final ocupa cerca de **935 MB**, sendo `torch` (~450 MB), o runtime do `polars`
-(~170 MB) e o `opencv` (~110 MB) os três maiores.
+</details>
 
-### Ativar a venv (opcional, mas recomendado)
+<details>
+<summary><b>Testar a API: três casos de sucesso e um de erro</b></summary>
+
+As três fotos de `samples/` mostram a maquete inteira vista de cima, como a
+câmera fixa veria.
 
 ```bash
-# Linux / macOS
-source .venv/bin/activate
-
-# Windows (PowerShell)
-.venv\Scripts\Activate.ps1
-```
-
-Você saberá que funcionou porque o terminal passa a mostrar `(blu-service)` no
-início da linha. Para sair, basta `deactivate`.
-
-### Duas formas de rodar os comandos
-
-Tudo neste README pode ser feito de duas maneiras equivalentes — escolha a que
-preferir:
-
-| | Sem ativar a venv | Com a venv ativada |
-|---|---|---|
-| Subir o serviço | `uv run just serve` | `just serve` |
-| Rodar os testes | `uv run just test` | `just test` |
-| Lint | `uv run just lint` | `just lint` |
-| Ver todas as receitas | `uv run just --list` | `just --list` |
-
-O prefixo `uv run` significa "execute isto dentro do `.venv` do projeto". Se a
-venv já está ativada, o prefixo é dispensável — é exatamente o mesmo comando.
-
-E o `just` é sempre apenas um atalho: cada receita do
-[justfile](justfile) é um comando `uv` por baixo. Por exemplo, `just serve`
-executa:
-
-```bash
-uv run python -m bentoml serve src.blu_service.service:BluService --port 3000
-```
-
-Ou seja, você nunca depende do `just` — se preferir, pode abrir o `justfile` e
-copiar o comando direto. Os exemplos a seguir mostram as duas formas.
-
-Suba o serviço:
-
-```bash
-# pelo atalho
-uv run just serve
-
-# ou, o comando completo por trás dele
-uv run python -m bentoml serve src.blu_service.service:BluService --port 3000
-```
-
-
-O Swagger fica em `http://localhost:3000` assim que o log mostrar
-`Service blu_service initialized` (leva alguns segundos após o servidor
-subir, enquanto o modelo é carregado). Ele é útil para explorar a API. 
-
-Rode a primeira predição (usa uma imagem de exemplo do repositório):
-
-```powershell
-# Windows (PowerShell) 
-curl.exe -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg"
-```
-
-```bash
-# Linux / macOS / Git Bash / WSL
-curl -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg"
-```
-
-Tempo esperado por predição: **~0.3–1 s em CPU**.
-
-## 3. Contrato da API
-
-### `POST /prever_ocupacao`
-
-BentoML expõe APIs de serviço como `POST`; não há rota `GET` neste estilo de
-serviço.
-
-**Entrada:** `multipart/form-data` com um campo `imagem` contendo o arquivo
-de imagem (jpeg/png). No serviço, o parâmetro é tipado como imagem PIL
-(`PIL.Image.Image`): o BentoML recebe o upload e entrega ao endpoint a imagem
-já aberta, sem passar por caminho de arquivo.
-
-**Saída (200):**
-
-```json
-{
-  "timestamp": "2026-09-21T23:41:00.699576+00:00",
-  "modelo": "best.pt (yolov8n-obb, ultralytics)",
-  "total_vagas": 7,
-  "livres": 3,
-  "ocupadas": 4,
-  "taxa_ocupacao": 0.5714,
-  "vagas": [
-    {
-      "id": 0,
-      "estado": "LIVRE",
-      "confianca": 0.9281,
-      "obb": [[677.47, 206.92], [682.91, 21.94], [211.26, 8.06], [205.82, 193.05]]
-    }
-  ],
-  "vagas_descartadas_baixa_confianca": 0
-}
-```
-
-- `estado`: `"LIVRE"` ou `"OCUPADA"`, mapeado diretamente das classes do
-  modelo (`vaga` → LIVRE, `carro` → OCUPADA — ver seção 5).
-- `obb`: os 4 cantos da caixa orientada, em pixels da imagem original.
-- `vagas_descartadas_baixa_confianca`: detecções abaixo do limiar de
-  confiança (`BLU_CONF_THRESHOLD`, padrão `0.25`), que **não** entram na
-  contagem — alinhado à decisão de não estimar estado sob confiança baixa.
-
-**Saída (400) — arquivo que não é imagem:** o BentoML recusa o upload ao
-tentar abri-lo como imagem e responde com o seu formato padrão de erro de
-validação:
-
-```json
-{
-  "error": "1 validation error for Input",
-  "detail": [
-    {
-      "type": "value_error",
-      "loc": ["imagem"],
-      "msg": "Value error, arquivo_invalido: o arquivo enviado não é uma imagem válida (jpeg/png)"
-    }
-  ]
-}
-```
-
-**Saída (400) — imagem corrompida** (por exemplo, um JPEG truncado, que abre
-mas não decodifica):
-
-```json
-{"erro": "arquivo_invalido", "detalhe": "image file is truncated (5 bytes not processed)"}
-```
-
-**Saída (503) — modelo indisponível:** `{"erro": "modelo_indisponivel", ...}`.
-
-### `POST /prever_ocupacao_imagem`
-
-Mesma entrada de `/prever_ocupacao` (`multipart/form-data`, campo `imagem`).
-Em vez de JSON, devolve a própria imagem com as vagas desenhadas: contorno
-**verde + "LIVRE"** para vagas livres, contorno **vermelho + "OCUPADA"** para
-vagas ocupadas, cada rótulo com a confiança do modelo. Usa exatamente o
-mesmo `ResultadoOcupacao` do endpoint JSON (mesmo limiar de confiança, mesmos
-rótulos), então as duas respostas são sempre consistentes entre si — não é
-o `result.plot()` bruto da ultralytics, que mostraria "vaga"/"carro" e
-ignoraria o filtro de confiança.
-
-```powershell
-# Windows (PowerShell)
-curl.exe -X POST http://localhost:3000/prever_ocupacao_imagem -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg" -o resultado_anotado.jpg
-```
-
-```bash
-# Linux / macOS / Git Bash / WSL
-curl -X POST http://localhost:3000/prever_ocupacao_imagem -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg" -o resultado_anotado.jpg
-```
-
-Abra `resultado_anotado.jpg` para ver o resultado.
-
-## 4. Três casos de sucesso e um caso de erro
-
-Com o serviço rodando, execute os comandos abaixo a partir da raiz do
-repositório.
-
-As três fotos de exemplo têm o mesmo enquadramento: a maquete inteira, vista
-de cima, como a câmera fixa de produção veria. Assim, a diferença entre os
-casos fica só na ocupação das vagas, e não no ângulo da foto.
-
-### Windows (PowerShell)
-
-```powershell
-# Caso 1 — todas as vagas livres
-curl.exe -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_livre.jpg;type=image/jpeg"
-
-# Caso 2 — todas as vagas ocupadas
-curl.exe -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_ocupado.jpg;type=image/jpeg"
-
-# Caso 3 — vagas livres e ocupadas na mesma imagem
-curl.exe -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg"
-
-# Caso de erro — arquivo que não é imagem (-i mostra o status HTTP)
-curl.exe -i -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/arquivo_invalido.txt;type=text/plain"
-```
-
-> Use **`curl.exe`**, não `curl`. No PowerShell, `curl` é apelido de
-> `Invoke-WebRequest`, que não entende a flag `-F` e falha.
-
-### Linux / macOS / Git Bash / WSL
-
-```bash
-# Caso 1 — todas as vagas livres
+# Linux / macOS / Git Bash (no PowerShell, use curl.exe no lugar de curl)
 curl -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_livre.jpg;type=image/jpeg"
-
-# Caso 2 — todas as vagas ocupadas
 curl -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_ocupado.jpg;type=image/jpeg"
-
-# Caso 3 — vagas livres e ocupadas na mesma imagem
 curl -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg"
-
-# Caso de erro — arquivo que não é imagem (-i mostra o status HTTP)
 curl -i -X POST http://localhost:3000/prever_ocupacao -F "imagem=@samples/arquivo_invalido.txt;type=text/plain"
 ```
 
-Os três primeiros devolvem `200` com o JSON descrito acima; o quarto devolve
-`400` com o erro de validação `arquivo_invalido` (ver seção 3). Todos os
-quatro foram testados manualmente contra o serviço real antes desta entrega,
-com este resultado:
+| Imagem | Status | livres | ocupadas | Confiança |
+|---|---|---:|---:|---|
+| `exemplo_livre.jpg` | 200 | 7 | 0 | 0,89 a 0,95 |
+| `exemplo_ocupado.jpg` | 200 | 0 | 7 | 0,87 a 0,91 |
+| `exemplo_misto.jpeg` | 200 | 3 | 4 | 0,80 a 0,93 |
+| `arquivo_invalido.txt` | 400 | — | — | erro `arquivo_invalido` |
 
-| Imagem | `total_vagas` | `livres` | `ocupadas` | Confiança |
-|---|---:|---:|---:|---|
-| `exemplo_livre.jpg` | 7 | 7 | 0 | 0,89 a 0,95 |
-| `exemplo_ocupado.jpg` | 7 | 0 | 7 | 0,87 a 0,91 |
-| `exemplo_misto.jpeg` | 7 | 3 | 4 | 0,80 a 0,93 |
+No misto, o carro parado na pista não conta, e a vaga com o pedaço de
+papelão sai como ocupada. Para rodar tudo de uma vez: `uv run just demo`.
 
-O carro parado na pista, fora das vagas, não é contado. A vaga com o pedaço de
-papelão sai como ocupada, porque está bloqueada.
+</details>
 
-Ou rode tudo de uma vez: `uv run just demo` (ou `just demo`, com a venv
-ativada).
-
-## 5. De onde veio o modelo servido
-
-- Arquitetura: **YOLOv8n-OBB** (caixas orientadas — mais adequado que caixa
-  alinhada para vagas fotografadas em ângulo), via
-  [ultralytics](https://github.com/ultralytics/ultralytics) `8.4.60`.
-- Ponto de partida: pesos pré-treinados `yolov8n-obb.pt` da ultralytics.
-- Fine-tuning: pela equipe BLU, em CPU, sobre 245 imagens de uma **maquete**
-  de estacionamento (`train-maquete/`), com 2 classes:
-  - `0: vaga` → mapeada para o estado **LIVRE**
-  - `1: carro` → mapeada para o estado **OCUPADA**
-
-  Ou seja: o modelo já foi treinado para classificar o *estado* da vaga, não
-  para detectar dois tipos de objeto a serem cruzados geometricamente. Cada
-  detecção é uma vaga com seu estado; o serviço apenas traduz a classe
-  predita para o rótulo `estado_vaga` do Charter (`src/blu_service/logic.py`).
-- Os datasets de treino/validação (`train-maquete/`, `valid-maquete/`) não
-  são versionados (ver `.gitignore`) por tamanho; ficam disponíveis
-  localmente após o clone original ou sob pedido à equipe.
-
-
-## 5.1. Problema conhecido no Windows: Smart App Control
-
-Se ao subir o serviço aparecer:
-
-```
-DLL load failed while importing _C: Uma política de Controle de Aplicativo
-bloqueou este arquivo.
-```
-
-o **Smart App Control** do Windows está bloqueando as DLLs do PyTorch, que não
-são assinadas digitalmente. Para confirmar:
-
-```powershell
-(Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy").VerifiedAndReputablePolicyState
-# 0 = desligado | 1 = ligado (bloqueia) | 2 = modo avaliação
-```
-
-Não é um problema do projeto: qualquer `import torch` nessa máquina falha do
-mesmo jeito. Há dois caminhos:
-
-1. **Rodar pelo container** (recomendado). Dentro do container é Linux, e a
-   política não se aplica. O `bentoml build` funciona mesmo com o torch
-   bloqueado, porque `src/blu_service/model.py` envolve o import da
-   ultralytics em `bentoml.importing()` — isso marca o torch como dependência
-   de *runtime*, necessária para atender requisições, mas não para o build
-   inspecionar a API.
-2. **Desligar o Smart App Control** (Windows Security → Controle de aplicativos
-   e navegador → Smart App Control → Desativado) e reiniciar. ⚠️ É
-   irreversível: só dá para religar reinstalando o Windows.
-
-
-## 6. Monitoramento: log em arquivo, `/metrics`, Prometheus e Grafana
-
-O serviço registra o que recebe e o que devolve de três formas:
-
-- **Log em arquivo:** uma linha por pedido em `logs/inferencias.jsonl`. É
-  daqui que saem histogramas, boxplots e a comparação com a referência
-  (KS/PSI).
-- **`GET /metrics`:** o endpoint do próprio BentoML, no formato Prometheus,
-  com as métricas de imagem e de resposta do modelo (`blu_*`) acrescentadas.
-  Como analisá-lo está em [`docs/metrics.md`](docs/metrics.md), com a
-  planilha [`docs/analise_metrics.xlsx`](docs/analise_metrics.xlsx).
-- **Prometheus + Grafana:** guardam o histórico do `/metrics` e mostram um
-  painel ao vivo.
-- **Alertmanager:** manda um e-mail quando a qualidade das imagens indica
-  problema na câmera (seção 6.6).
-
-### 6.1. Passo a passo: gerar carga e ver o rastro evoluir
-
-Tudo roda em contêiner: o serviço, o Prometheus e o Grafana. O log em arquivo
-continua aparecendo em `logs/`, na pasta do repositório, porque essa pasta é
-montada dentro do contêiner do serviço. Use dois terminais na raiz do
-repositório.
+<details>
+<summary><b>Gerar carga e acompanhar o monitoramento</b></summary>
 
 ```bash
-# Terminal 1: constrói a imagem do serviço (só na primeira vez, ou se o código
-# mudar; leva alguns minutos) e sobe serviço + Prometheus + Grafana
-uv run just docker
-uv run just up
+uv run just carga --n 200 --degradar   # 200 pedidos; 10% inválidos e 30% de imagens degradadas
+uv run just planilha                   # foto do /metrics -> docs/analise_metrics.xlsx
+uv run just analisar                   # log x referência: KS, PSI e gráficos em analise/
 ```
 
-```powershell
-# Terminal 2: acompanha o log enquanto ele cresce
-Get-Content logs\inferencias.jsonl -Wait -Tail 3     # Windows (PowerShell)
-tail -f logs/inferencias.jsonl                       # Linux / macOS / Git Bash
-```
+Para acompanhar o log enquanto cresce: `tail -f logs/inferencias.jsonl` ou,
+no PowerShell, `Get-Content logs\inferencias.jsonl -Wait -Tail 3`. As opções
+do `just carga` estão em [`scripts/README.md`](scripts/README.md).
 
-```bash
-# Terminal 1: gera a carga
-uv run just carga --n 200 --degradar
-```
+</details>
 
-> **Sem Docker para o serviço:** rode `uv run just serve` no lugar de
-> `just docker` e `just up`, e `uv run just monitor-up` para subir só o
-> Prometheus e o Grafana. O resto do passo a passo é igual. Não rode os dois
-> modos juntos: os dois usam a porta 3000.
-
-O `just carga` envia 200 pedidos aos dois endpoints com as imagens de
-`samples/`. Ele mistura de propósito:
-- 10% de arquivos inválidos, que geram respostas 400;
-- com `--degradar`, 30% de imagens borradas, escurecidas ou estouradas,
-  degradadas no próprio cliente.
-
-Opções úteis:
-
-| Opção | Efeito |
-|---|---|
-| `--n` | quantidade de pedidos |
-| `--intervalo` | segundos entre pedidos |
-| `--fracao-erro` | fração de arquivos inválidos |
-| `--degradar 0.5` | fração de imagens degradadas |
-| `--tipo borrada` | só um tipo de degradação (`borrada`, `escura` ou `estourada`), para simular um defeito específico da câmera e disparar o alerta (seção 6.6) |
-| `--pasta DIR` | outra pasta de imagens |
-
-Enquanto a carga roda:
-
-| Onde | O que ver |
-|---|---|
-| Terminal 2 | uma linha nova por pedido, inclusive os 400 |
-| http://localhost:3000/metrics | os contadores `bentoml_*` e `blu_*` subindo |
-| http://localhost:3001 | painel **BLU - Monitoramento** no Grafana (sem login; admin/admin para editar) |
-| http://localhost:9090/targets | o Prometheus coletando o serviço (`host.docker.internal:3000`, estado `UP`) |
-| http://localhost:9090/alerts | as regras de alerta de câmera e se alguma está disparando (seção 6.6) |
-| http://localhost:8025 | a caixa de e-mail local (Mailpit), onde chegam os e-mails de alerta |
-
-Depois da carga:
-
-```bash
-uv run just planilha     # foto do /metrics -> docs/analise_metrics.xlsx (histograma, boxplot, taxa de erros)
-uv run just analisar     # log x referência: KS, PSI, histogramas e boxplots em analise/
-uv run just down         # derruba os contêineres
-```
-
-Sem o `just`, os comandos equivalentes estão no [justfile](justfile), por
-exemplo `uv run python scripts/gerar_carga.py --n 200 --degradar` e
-`docker compose up -d`.
-
-A carga, a planilha e a análise rodam na máquina e falam com o serviço pela
-porta 3000. Funcionam igual com o serviço em contêiner ou fora dele.
-
-![Painel do Grafana durante uma carga com imagens degradadas](docs/img/grafana.png)
-
-### 6.2. O log em arquivo
-
-- **Arquivo:** `logs/inferencias.jsonl`, no formato
-  [JSON Lines](https://jsonlines.org/), com um pedido por linha. Lê-se direto
-  no pandas com `pd.read_json(caminho, lines=True)`.
-- **Append-only:** o `RotatingFileHandler` do `logging` só acrescenta linhas.
-  Quando o arquivo passa de 10 MB, ele vira `inferencias.jsonl.1` (o `.1`
-  anterior vira `.2`, até `.5`) e um arquivo novo começa. Nenhuma linha é
-  reescrita. Os limites são configuráveis por `BLU_LOG_MAX_BYTES` e
-  `BLU_LOG_BACKUPS`.
-- **Um evento por pedido, inclusive os recusados:** o registro é feito por um
-  middleware que envolve o app inteiro (`MiddlewareRegistro` em
-  `src/blu_service/monitoramento.py`). Por isso entram no log até os pedidos
-  que o BentoML recusa antes de chegar ao endpoint, como um arquivo que não é
-  imagem. Rotas de infraestrutura (`/metrics`, `/readyz`, `/docs`…) ficam de
-  fora.
-- **Data e hora:** `ts` em ISO 8601 com **microssegundos e fuso horário**,
-  mais `ts_unix` (segundos desde 1970, com 6 casas). O `request_id` da linha
-  também volta ao cliente no cabeçalho `X-Request-ID`, para cruzar um pedido
-  com sua linha.
-
-Linha real (o histograma e a lista de detecções foram encurtados aqui):
-
-```json
-{
-  "ts": "2026-11-15T21:27:37.981221-03:00", "ts_unix": 1794788857.981221,
-  "versao_log": 1, "request_id": "4fe23922b725484bbef90fe9ee89a760", "pid": 17764,
-  "metodo": "POST", "endpoint": "/prever_ocupacao", "status_http": 200,
-  "latencia_total_ms": 4153.706, "latencia_modelo_ms": 4010.648,
-  "modelo": "best.pt (yolov8n-obb, ultralytics)", "limiar_confianca": 0.25,
-  "entrada": {
-    "content_type": "multipart/form-data", "content_length": 111402,
-    "formato": "JPEG", "modo": "RGB", "largura": 1310, "altura": 1600, "megapixels": 2.096,
-    "luminancia_media": 170.9446, "luminancia_desvio": 63.306,
-    "rgb_media": [175.2583, 168.621, 172.2986],
-    "fracao_estourada": 0.000323, "fracao_escura": 0.003895, "nitidez": 320.2797,
-    "histograma_l": [689, 743, 558, 763, "... 256 valores"]
-  },
-  "saida": {
-    "total_vagas": 7, "livres": 3, "ocupadas": 4, "taxa_ocupacao": 0.5714,
-    "descartadas_baixa_confianca": 0,
-    "confianca_media": 0.8823, "confianca_min": 0.8047, "confianca_max": 0.9281,
-    "confianca_media_livre": 0.8781, "confianca_media_ocupada": 0.8856,
-    "vagas_esperadas": 7, "vagas_divergentes": false,
-    "deteccoes": [{"estado": "LIVRE", "confianca": 0.9281, "area_rel": 0.041662, "cx_rel": 0.3392, "cy_rel": 0.0672}, "..."]
-  },
-  "alertas": [],
-  "erro": null
-}
-```
-
-Este foi o primeiro pedido depois que o serviço subiu, por isso a latência de
-4 s: o modelo é carregado na primeira chamada. Na carga de exemplo, a maioria
-dos pedidos seguintes ficou entre 0,1 e 0,5 s (ver `docs/metrics.md`).
-
-Num pedido recusado (arquivo que não é imagem), `entrada` só tem
-`content_type` e `content_length`, `saida` é `null` e `erro` traz o motivo:
-
-```json
-{"ts": "2026-11-15T21:09:15.032583-03:00", "...": "...", "endpoint": "/prever_ocupacao", "status_http": 400,
- "latencia_total_ms": 41.201, "latencia_modelo_ms": null, "entrada": {"content_type": "multipart/form-data", "content_length": 229},
- "saida": null, "erro": {"codigo": 400, "detalhe": {"error": "1 validation error for Input", "detail": [{"loc": ["imagem"], "msg": "Value error, arquivo_invalido: ..."}]}}}
-```
-
-#### Por que estas variáveis (CRISP-DM)
-
-O serviço apoia a decisão do gestor de mobilidade e do motorista (seção 1)
-com o estado de cada vaga. Essa informação só vale se a **imagem** que chega
-se parece com a que o modelo viu no treino e se a **resposta** se comporta
-como esperado. As variáveis cobrem os três pontos em que isso pode falhar.
-
-| Grupo | Variáveis | Para que servem |
-|---|---|---|
-| **Entrada: iluminação** | `luminancia_media`, `luminancia_desvio` (contraste), `rgb_media`, `fracao_estourada` (pixels ≥ 250), `fracao_escura` (≤ 5), `histograma_l` (256 faixas) | A maquete é fotografada sob luz variável (sombra, contraluz, lâmpada). O `histograma_l` e a `luminancia_media` são as mesmas variáveis dos exemplos de KS (003) e PSI (008) da disciplina. |
-| **Entrada: qualidade** | `nitidez` (ver 6.3), `content_length`, `largura`, `altura`, `megapixels`, `formato` | Câmera fora de foco, lente suja ou resolução trocada mudam o que o modelo vê. `content_length ÷ pixels` (bytes por pixel) denuncia compressão JPEG excessiva. |
-| **Saída: resposta do modelo** | `total_vagas`, `livres`, `ocupadas`, `taxa_ocupacao`, `confianca_*`, `descartadas_baixa_confianca`, `vagas_divergentes`, `deteccoes` (estado, confiança, área e centro relativos de cada caixa) | Distribuição da ocupação (a informação de negócio) e da confiança (queda de confiança costuma vir antes do erro). A maquete tem 7 vagas fixas: um total diferente indica câmera deslocada, vaga encoberta ou falha do modelo. O centro e a área de cada caixa permitem detectar a câmera mexida. |
-| **Operação** | `status_http`, `erro`, `latencia_total_ms`, `latencia_modelo_ms`, `endpoint`, `request_id`, `modelo`, `limiar_confianca`, `versao_log` | Erros e tempo de resposta por pedido, com a configuração em vigor (modelo e limiar), para comparar períodos. |
-| **Diagnóstico** | `alertas` | Motivos pelos quais a imagem saiu da faixa da referência (`borrada`, `escura`, `estourada`, `vagas_divergentes`). |
-
-### 6.3. Métrica de qualidade de imagem: nitidez
-
-Além da iluminação, o serviço acompanha a **nitidez**: a variância do
-Laplaciano da imagem em cinza, medida numa cópia com 640 px de largura para
-não depender da resolução.
-
-Por que esta métrica:
-- a câmera da maquete é fixa e de foco fixo;
-- o modelo depende das **linhas finas** que delimitam as vagas;
-- foto fora de foco, lente suja ou câmera tremida apagam essas linhas, e a
-  nitidez cai **antes** de o modelo começar a errar.
-
-Medido na imagem `samples/exemplo_livre.jpg`:
-
-| Imagem | Nitidez | Luminância |
-|---|---:|---:|
-| original | 287,0 | 206,4 |
-| com desfoque gaussiano raio 2 | 34,6 | 206,4 |
-| com desfoque gaussiano raio 4 | 6,7 | 206,3 |
-| escurecida para 45% | 58,8 | 92,3 |
-| clareada 1,8x | 227,8 | 249,3 (95% dos pixels estourados) |
-| JPEG com qualidade 5 | 282,9 | 204,4 |
-
-O desfoque de raio 2 ainda fica acima do limite de `borrada` (15) nesta foto,
-que é bem nítida; o de raio 4, usado pelo `just carga --degradar`, fica abaixo.
-A foto também é mais clara que todas as do treino (luminância 206, contra no
-máximo 189), mas isso não gera alerta: as regras olham só imagem escura e
-pixels estourados.
-
-Uma imagem é marcada como suspeita quando sai da faixa das 245 fotos de
-treino (`referencia/resumo.json`). Os limites são configuráveis pelo `.env`:
-
-| Motivo | Regra | Origem do limite |
-|---|---|---|
-| `borrada` | nitidez < 15 | p1 da referência (14,5) |
-| `escura` | luminância média < 100 | p1 da referência (106,5) |
-| `estourada` | mais de 1% dos pixels ≥ 250 | máximo da referência: 0,07% |
-| `vagas_divergentes` | vagas detectadas ≠ 7 | regra da maquete |
-
-**Limitação:** compressão JPEG extrema **não** derruba a nitidez, porque os
-blocos da compressão criam bordas novas (última linha da tabela). Esse caso
-aparece nos bytes por pixel, que também vão para o log.
-
-### 6.4. Conjunto de referência e drift (KS/PSI)
-
-O enunciado sugere comparar o que chega ao serviço com o conjunto de
-treinamento. Por isso `referencia/referencia.jsonl` passa as **245 fotos de
-treino** (`train-maquete/images`) pelas mesmas funções do log e pelo modelo.
-O arquivo tem o mesmo formato do log, e `referencia/resumo.json` traz os
-percentis de cada variável. Como os datasets não são versionados, os dois
-arquivos são; para refazê-los, use `just referencia`.
-
-O que a referência revelou:
-- **As fotos de treino são de celular, de perto:** só 67 das 245 (27%) mostram
-  as 7 vagas. A regra `vagas_divergentes` vale para a câmera fixa de produção,
-  não para o treino. Quando houver fotos do ESP32-CAM, a referência deve ser
-  refeita com elas (`just referencia --pasta <fotos>`). É a "referência
-  estabelecida manualmente" que o enunciado prevê.
-- **As 25 imagens de `valid-maquete/` são as mesmas de `train-maquete/`**
-  (mesmo nome e tamanho). A validação do modelo não mediu generalização.
-- **`descartadas_baixa_confianca` é sempre 0:** a ultralytics já corta as
-  detecções abaixo de 0,25 por padrão, igual ao limiar do serviço.
-
-O `just analisar` compara o log com a referência, variável a variável:
-- **KS:** `scipy.stats.ks_2samp`.
-- **PSI:** 10 faixas pelos quantis da referência, a mesma construção do
-  exemplo 008. Abaixo de 0,1 é estável; de 0,1 a 0,25, mudança moderada;
-  acima de 0,25, drift.
-- **Gráficos:** histograma e boxplot (referência × produção) em `analise/`.
-
-Como checagem do cálculo, comparar metade da referência com a outra metade dá
-PSI entre 0,03 e 0,16.
-
-> Com a carga padrão, o PSI aponta drift em quase tudo. É esperado: as 3
-> imagens de `samples/` repetidas não representam a distribuição das 245
-> fotos de treino. Para uma carga "sem drift", use
-> `just carga --pasta train-maquete/images`.
-
-### 6.5. `/metrics`, Prometheus e Grafana
-
-O `GET /metrics` é o do próprio BentoML, no formato Prometheus.
-- **Séries do BentoML:** pedidos por endpoint e código HTTP, e o histograma
-  da latência.
-- **Séries do projeto (`blu_*`):** nitidez, luminância, vagas detectadas,
-  confiança, ocupação e imagens suspeitas por motivo.
-
-A explicação completa está em [`docs/metrics.md`](docs/metrics.md): como
-calcular o histograma e o boxplot da latência e a taxa de erros, com um
-exemplo resolvido. A planilha
-[`docs/analise_metrics.xlsx`](docs/analise_metrics.xlsx) faz as mesmas contas
-com fórmulas, a partir de uma foto real do `/metrics`.
-
-**Retenção:**
-
-| Onde | Por quanto tempo |
-|---|---|
-| `/metrics` | Só a memória do processo: os contadores acumulam desde que o serviço subiu e **zeram ao reiniciar**. |
-| Prometheus | Coleta a cada 5 s e guarda **15 dias** (`--storage.tsdb.retention.time=15d`, volume `prometheus-dados`). |
-| Grafana | Não guarda dados: consulta o Prometheus. |
-| Log em arquivo | Até 6 arquivos de 10 MB, cerca de 25 mil pedidos. |
-
-Painéis do Grafana (`monitoramento/grafana/dashboards/blu.json`, carregado
-automaticamente):
-| Painel | Tipo de gráfico | Por que este tipo |
-|---|---|---|
-| Pedidos (5 min), taxa de erros, latência p95, ocupação atual | cartões com o número | leitura de relance do estado atual; a cor muda nos limites (ex.: erros acima de 5%) |
-| Pedidos por segundo, por endpoint e status | linhas | volume ao longo do tempo, com uma série por combinação |
-| Taxa de erros por endpoint | linhas, em % | compara os endpoints na mesma escala |
-| Latência p50 / p95 / p99 | linhas | mostra o típico (p50) e a cauda (p95/p99). Só respostas 200: os erros 400 respondem em milissegundos e puxariam os quantis para baixo |
-| Histograma da latência no tempo | heatmap | a distribuição inteira minuto a minuto, que os quantis resumem |
-| Nitidez e luminância | linhas (mediana e p10) com a faixa proibida em vermelho | o p10 mostra a parte pior das imagens chegando à faixa de problema antes da mediana |
-| Imagens com problema de qualidade | linhas, em % das imagens dos últimos 5 min, com a linha de 30% | é exatamente o que o alerta avalia (seção 6.6); cada motivo é uma linha independente |
-| Imagens suspeitas por minuto | barras **empilhadas** de 1 minuto | o total do minuto e a parte de cada motivo, sem um motivo cobrir o outro |
-| Vagas detectadas por imagem | linha (média) com referência tracejada em 7 | queda sustentada abaixo de 7 indica câmera deslocada ou vaga encoberta |
-| Confiança média das detecções | linhas por estado (LIVRE / OCUPADA) | queda de confiança costuma vir antes do erro |
-
-O `docker-compose.yml` sobe cinco contêineres:
-- **`blu`:** o serviço, na imagem gerada por `just docker`. O log é gravado em
-  `./logs` por um volume montado.
-- **`prometheus`:** coleta o `/metrics` em `host.docker.internal:3000`, a
-  porta 3000 da máquina. É o contêiner `blu` publicado ali, ou o `just serve`
-  no modo sem contêiner. Um alvo só para os dois modos evita contar o mesmo
-  serviço duas vezes. Também avalia as regras de alerta (seção 6.6).
-- **`grafana`:** o painel.
-- **`alertmanager`** e **`mailpit`:** os alertas por e-mail (seção 6.6).
-
-O contêiner do serviço roda como root. O usuário padrão da imagem do BentoML
-(`bentoml`, uid 1034) não teria permissão de escrita na pasta `./logs`
-montada do host no Linux. Funciona no Docker Desktop (Windows/macOS) e no
-Linux.
-
-### 6.6. Alertas por e-mail: problema na câmera
-
-Os painéis do Grafana só ajudam se alguém estiver olhando. Para o caso que
-mais ameaça o serviço, uma **câmera com defeito** que passa a mandar imagens
-ruins, o Prometheus avalia regras de alerta e o **Alertmanager** manda um
-e-mail à equipe.
-
-```
-serviço (/metrics) → Prometheus (regras, a cada 5 s) → Alertmanager (agrupa, evita repetir) → e-mail
-```
-
-**As regras** (`monitoramento/alertas.yml`):
-
-| Alerta | Dispara quando, nos últimos 5 min | Provável causa |
-|---|---|---|
-| `CameraImagemBorrada` | mais de 30% das imagens com nitidez < 15 | foco, lente suja, câmera tremendo |
-| `CameraImagemEscura` | mais de 30% das imagens com luminância média < 100 | pouca luz, algo cobrindo a câmera |
-| `CameraImagemEstourada` | mais de 30% das imagens com mais de 1% dos pixels estourados | reflexo, sol direto na lente |
-
-Os limites por imagem são os da seção 6.3, tirados das fotos de treino. Cada
-regra tem três salvaguardas para não alertar à toa:
-- olha **uma fração** das imagens, não uma foto isolada (alguém passando a mão
-  na frente não dispara alerta);
-- exige **pelo menos 5 imagens** nos 5 minutos;
-- a situação precisa **durar 1 minuto** (`for: 1m`) antes de virar alerta.
-
-A regra "vagas detectadas diferente de 7" (câmera deslocada) ficou de fora de
-propósito. A referência vem das fotos de treino, que são de celular e de perto
-(só 27% mostram as 7 vagas), então não há uma base confiável para ela. As fotos
-de `samples/` já mostram a maquete inteira, e o modelo encontra as 7 vagas nas
-três. Vale ativar a regra quando a referência for refeita com fotos da câmera
-fixa.
-
-**O e-mail:** por padrão vai para o **Mailpit**, uma caixa de e-mail local do
-próprio `docker-compose`, em http://localhost:8025. Não precisa de conta nem
-de senha. O assunto é `[BLU] ALERTA: ...` quando o problema começa e
-`[BLU] Resolvido: ...` quando as imagens voltam ao normal. O corpo traz o
-percentual de imagens afetadas, a provável causa, o horário e links para o
-Grafana e o Alertmanager.
-
-**Testar** (com `just up` rodando):
+<details>
+<summary><b>Testar os alertas por e-mail</b></summary>
 
 ```bash
 # simula lente suja: 80% das imagens borradas
 uv run just carga --n 70 --intervalo 0.3 --degradar 0.8 --tipo borrada --fracao-erro 0
 ```
 
-| Tempo | O que acontece | Onde ver |
+O alerta fica `pending` em http://localhost:9090/alerts, vira `firing` cerca
+de 1 minuto depois, e o e-mail `[BLU] ALERTA: ...` chega no Mailpit
+(http://localhost:8025). Depois, imagens normais
+(`uv run just carga --n 160 --intervalo 0.05 --fracao-erro 0`) geram o e-mail
+`[BLU] Resolvido: ...`. Use `--tipo escura` ou `--tipo estourada` para os
+outros alertas.
+
+Para mandar a um e-mail real, copie `.env.alertas.example` para
+`.env.alertas`, preencha o SMTP (no Gmail, use uma "senha de app") e rode
+`uv run just up` de novo.
+
+</details>
+
+<details>
+<summary><b>Ver o estacionamento "ao vivo" com a câmera simulada</b></summary>
+
+```bash
+uv run just simular   # uma foto da maquete a cada 3 s, com carros chegando e saindo (Ctrl+C para parar)
+```
+
+Abra http://localhost:3001 (painel **BLU - Estacionamento**). A situação atual
+aparece na hora; permanência, ociosidade e mapas de calor ganham sentido
+depois de uns 10 minutos. Não rode `just carga` junto: as fotos sorteadas
+misturam estados. Opções em [`scripts/README.md`](scripts/README.md).
+
+</details>
+
+<details>
+<summary><b>Rodar as estatísticas da AV2 (percentis, KS e PSI)</b></summary>
+
+Com o serviço no ar (`just up`) e a pasta `train-maquete/` presente:
+
+```bash
+uv run just av2
+```
+
+Gera as 120 imagens de produção, submete a referência e a produção ao
+serviço e monta `estatisticas/relatorio.md` com os gráficos. Enquanto roda, o
+painel **BLU - Estatísticas (AV2)** mostra o KS e o PSI mudando ao vivo. Sem
+os datasets, `uv run just estatisticas` refaz o relatório a partir dos CSVs
+versionados. Detalhes de cada script: [`scripts/README.md`](scripts/README.md).
+
+Espere alguns minutos depois de abrir o Docker Desktop antes de medir
+tempos: logo depois de ligar, a latência sai inflada.
+
+</details>
+
+<details>
+<summary><b>Todas as receitas do just</b></summary>
+
+| Receita | O que faz |
+|---|---|
+| `serve` / `demo` | sobe o serviço local / sobe, roda os 3 curls e derruba |
+| `test` / `lint` | testes (pytest) / lint (ruff) |
+| `docker` / `docker-run` | gera a imagem / roda só o serviço em contêiner |
+| `up` / `monitor-up` / `down` | sobe tudo / sobe só o monitoramento / derruba |
+| `carga` | gera pedidos de teste |
+| `planilha` / `analisar` / `referencia` | planilha do `/metrics` / KS e PSI do log / refaz a referência |
+| `simular` | câmera simulada para o painel de estacionamento |
+| `gerar-producao` / `submeter` / `estatisticas` / `av2` | estatísticas da AV2 (seção 5) |
+
+</details>
+
+<details>
+<summary><b>Problemas comuns</b></summary>
+
+- **`uv` não encontrado:** feche e reabra o terminal. No Linux, adicione
+  `~/.local/bin` ao `PATH`.
+- **`externally-managed-environment` (Debian/Ubuntu):** use
+  `python3 -m pip install --user --break-system-packages -r requirements.txt`
+  ou o instalador oficial do uv.
+- **`curl` no PowerShell:** use `curl.exe`; `curl` é apelido de
+  `Invoke-WebRequest` e não aceita `-F`.
+- **Windows: `DLL load failed ... Controle de Aplicativo bloqueou este arquivo`:**
+  o Smart App Control bloqueia as DLLs do PyTorch. Rode pelo contêiner
+  (`just docker` + `just up`), que é Linux. Desligar o Smart App Control
+  também resolve, mas é irreversível.
+- **Primeira predição demora alguns segundos:** o modelo é carregado no
+  primeiro pedido.
+
+</details>
+
+---
+
+## 3. API
+
+<details>
+<summary><b><code>POST /prever_ocupacao</code>: estado das vagas em JSON</b></summary>
+
+**Entrada:** `multipart/form-data`, campo `imagem` (jpeg/png).
+
+**Saída 200:**
+
+```json
+{
+  "timestamp": "2026-09-21T23:41:00.699576+00:00",
+  "modelo": "best.pt (yolov8n-obb, ultralytics)",
+  "total_vagas": 7, "livres": 3, "ocupadas": 4, "taxa_ocupacao": 0.5714,
+  "vagas": [
+    {"id": 0, "estado": "LIVRE", "confianca": 0.9281,
+     "obb": [[677.47, 206.92], [682.91, 21.94], [211.26, 8.06], [205.82, 193.05]]}
+  ],
+  "vagas_descartadas_baixa_confianca": 0
+}
+```
+
+- `obb`: os 4 cantos da caixa orientada, em pixels.
+- Detecções abaixo do limiar de confiança (`BLU_CONF_THRESHOLD`, padrão
+  `0.25`) não entram na contagem.
+
+**Erros:**
+
+| Status | Quando | Corpo |
 |---|---|---|
-| durante a carga | o alerta fica `pending` | http://localhost:9090/alerts |
-| ~1 min depois | o alerta vira `firing` | http://localhost:9090/alerts e http://localhost:9093 |
-| ~30 s depois | chega o e-mail `[BLU] ALERTA: Imagens borradas...` | http://localhost:8025 |
-| após imagens normais | chega o e-mail `[BLU] Resolvido: ...` (até ~5 min depois) | http://localhost:8025 |
+| 400 | o arquivo não é imagem | erro de validação do BentoML com `arquivo_invalido` |
+| 400 | imagem corrompida (ex.: JPEG truncado) | `{"erro": "arquivo_invalido", "detalhe": "..."}` |
+| 503 | modelo indisponível | `{"erro": "modelo_indisponivel", ...}` |
 
-Para gerar as imagens normais, rode `uv run just carga --n 160 --intervalo
-0.05 --fracao-erro 0`. Com `--tipo escura` ou `--tipo estourada` testam-se os
-outros dois alertas.
+</details>
 
-**Mandar para um e-mail de verdade:**
-1. Copie `.env.alertas.example` para `.env.alertas`. Esse arquivo não vai para
-   o git.
-2. Preencha servidor, usuário, senha e destinatário. No Gmail, use uma
-   "senha de app", não a senha normal.
-3. Rode `uv run just up` de novo.
+<details>
+<summary><b><code>POST /prever_ocupacao_imagem</code>: imagem anotada</b></summary>
 
-O `monitoramento/alertmanager/iniciar.sh` monta a configuração do
-Alertmanager com esses valores quando o contêiner sobe. As credenciais ficam
-num arquivo separado do `.env` para a senha do e-mail não chegar ao contêiner
-do serviço.
+Mesma entrada. Devolve a foto com as vagas desenhadas: verde "LIVRE" e
+vermelho "OCUPADA", com a confiança. Usa o mesmo resultado e o mesmo limiar
+do endpoint JSON.
 
+```bash
+curl -X POST http://localhost:3000/prever_ocupacao_imagem -F "imagem=@samples/exemplo_misto.jpeg;type=image/jpeg" -o resultado_anotado.jpg
+```
 
-## 7. Licença
+</details>
 
-Este projeto é distribuído sob a **GNU Affero General Public License v3.0**
-(ver [LICENSE](LICENSE)). A escolha não é arbitrária: `best.pt` deriva dos
-pesos pré-treinados `yolov8n-obb.pt` da ultralytics, distribuídos sob
-AGPL-3.0, e o código que os carrega herda essa obrigação de licenciamento.
+---
 
-## Estrutura do repositório
+## 4. Monitoramento (AV2 Parte 1)
+
+O serviço registra o que recebe e devolve num **log em arquivo** e expõe
+métricas em **`GET /metrics`**. O Prometheus guarda o histórico, o Grafana
+mostra os painéis e o Alertmanager avisa por e-mail quando a câmera parece
+com defeito.
+
+![Painel do Grafana durante uma carga com imagens degradadas](docs/img/grafana.png)
+
+<details>
+<summary><b>Log em arquivo</b></summary>
+
+- **Arquivo:** `logs/inferencias.jsonl` (JSON Lines, um pedido por linha;
+  `pd.read_json(caminho, lines=True)`).
+- **Append-only com rotação:** `RotatingFileHandler`. Ao passar de 10 MB vira
+  `.1` (até `.5`) e começa um novo. Configurável por `BLU_LOG_MAX_BYTES` e
+  `BLU_LOG_BACKUPS`.
+- **Todos os pedidos de inferência**, inclusive os recusados com 400. Rotas de
+  infraestrutura (`/metrics`, `/docs`...) ficam de fora.
+- **Data e hora:** `ts` em ISO 8601 com microssegundos e fuso, mais `ts_unix`.
+  O `request_id` também volta no cabeçalho `X-Request-ID`.
+
+Exemplo (encurtado):
+
+```json
+{"ts": "2026-11-15T21:27:37.981221-03:00", "ts_unix": 1794788857.981221, "versao_log": 1,
+ "request_id": "4fe23922b725484bbef90fe9ee89a760", "endpoint": "/prever_ocupacao", "status_http": 200,
+ "latencia_total_ms": 4153.706, "latencia_modelo_ms": 4010.648, "limiar_confianca": 0.25,
+ "entrada": {"content_length": 111402, "largura": 1310, "altura": 1600, "luminancia_media": 170.94,
+             "fracao_estourada": 0.0003, "nitidez": 320.28, "histograma_l": ["... 256 valores"]},
+ "saida": {"total_vagas": 7, "livres": 3, "ocupadas": 4, "taxa_ocupacao": 0.5714,
+           "confianca_media": 0.8823, "vagas_divergentes": false, "deteccoes": ["..."]},
+ "alertas": [], "erro": null}
+```
+
+**Por que estas variáveis (CRISP-DM):** o estado da vaga só é confiável se a
+imagem que chega se parece com a do treino e se a resposta se comporta como
+esperado.
+
+| Grupo | Variáveis | Para que servem |
+|---|---|---|
+| Entrada: iluminação | `luminancia_media`, `luminancia_desvio`, `rgb_media`, `fracao_estourada`, `fracao_escura`, `histograma_l` | luz variável (sombra, contraluz) |
+| Entrada: qualidade | `nitidez`, `content_length`, `largura`, `altura`, `megapixels` | câmera fora de foco, lente suja, compressão |
+| Saída | `total_vagas`, `livres`, `ocupadas`, `taxa_ocupacao`, `confianca_*`, `deteccoes` | ocupação (o negócio) e confiança; 7 vagas fixas: total diferente indica câmera deslocada |
+| Operação | `status_http`, `erro`, `latencia_total_ms`, `latencia_modelo_ms`, `modelo`, `limiar_confianca` | erros e tempo de resposta por pedido |
+| Diagnóstico | `alertas` | `borrada`, `escura`, `estourada`, `vagas_divergentes` |
+
+</details>
+
+<details>
+<summary><b>Nitidez e imagens suspeitas</b></summary>
+
+A **nitidez** é a variância do Laplaciano (numa cópia com 640 px de largura).
+O modelo depende das linhas finas das vagas; foco ruim ou lente suja apagam
+essas linhas, e a nitidez cai antes de o modelo errar.
+
+Uma imagem é marcada como suspeita quando sai da faixa das 245 fotos de
+treino (`referencia/resumo.json`). Os limites são configuráveis pelo `.env`:
+
+| Motivo | Regra | Origem |
+|---|---|---|
+| `borrada` | nitidez < 15 | p1 da referência |
+| `escura` | luminância média < 100 | p1 da referência |
+| `estourada` | mais de 1% dos pixels ≥ 250 | máximo da referência: 0,07% |
+| `vagas_divergentes` | vagas detectadas ≠ 7 | regra da maquete |
+
+Limitação: compressão JPEG extrema não derruba a nitidez (os blocos criam
+bordas). Ela aparece nos bytes por pixel, que também vão para o log.
+
+</details>
+
+<details>
+<summary><b><code>/metrics</code> e Prometheus</b></summary>
+
+O `GET /metrics` é o do BentoML (pedidos por endpoint e código HTTP,
+histograma de latência), acrescido das séries `blu_*` (nitidez, luminância,
+vagas, confiança, ocupação e imagens suspeitas). Como calcular histograma,
+boxplot da latência e taxa de erros: [`docs/metrics.md`](docs/metrics.md),
+com a planilha [`docs/analise_metrics.xlsx`](docs/analise_metrics.xlsx).
+
+O Prometheus coleta o serviço em `host.docker.internal:3000` (o mesmo alvo
+para os dois modos de rodar, para não contar o serviço em dobro) e o
+exportador de drift em `estatisticas:9101`.
+
+</details>
+
+<details>
+<summary><b>Painéis do Grafana</b></summary>
+
+São três dashboards (`monitoramento/grafana/dashboards/`), com links entre eles
+no topo.
+
+**BLU - Estacionamento** (`blu_estacionamento.json`), o painel inicial, com o
+que o modelo vê, vaga a vaga:
+
+| Parte | Painéis |
+|---|---|
+| Situação atual | mapa da maquete com cada vaga verde (livre) ou vermelha (ocupada); vagas livres e ocupadas; medidor da taxa de ocupação; há quanto tempo chegou a última foto; tabela com o estado de cada vaga e há quanto tempo está assim |
+| Histórico e operação (período do topo) | ocupação média e pico; tempo médio de permanência e de ociosidade; chegadas (giro) e a vaga mais disputada; ocupação ao longo do tempo; linha do tempo de cada vaga; mapas de calor da maquete (% do tempo ocupada e chegadas por vaga); permanência e ociosidade por vaga |
+
+Para ver o painel com dados, rode `uv run just simular` (seção 2).
+
+**BLU - Monitoramento (técnico)** (`blu.json`), a saúde do serviço e do modelo:
+
+| Painel | O que mostra |
+|---|---|
+| Cartões | pedidos, erros 4xx, falhas 5xx, p95 estimado, p95 exato e confiança média; p95 vermelho acima de 400 ms |
+| Pedidos por segundo | volume por endpoint e status |
+| Taxa de erros | 4xx (erro de quem chama) separado de 5xx (falha do serviço) |
+| Latência | p50/p95/p99 estimados pelas faixas do histograma × p95 exato |
+| Heatmap da latência | a distribuição minuto a minuto |
+| Nitidez e luminância | mediana e p10, com a faixa de problema em vermelho |
+| Imagens com problema | % das imagens dos últimos 5 min por motivo, com a linha de 30% do alerta |
+| Vagas detectadas e confiança | a resposta do modelo ao longo do tempo |
+
+**BLU - Estatísticas (AV2)** (`blu_estatisticas.json`): KS, PSI e percentis
+exatos ao vivo (ver [seção 5](#5-estatísticas-de-monitoramento-av2-parte-2)).
+
+</details>
+
+<details>
+<summary><b>Alertas por e-mail</b></summary>
+
+Regras em `monitoramento/alertas.yml`, avaliadas pelo Prometheus:
+
+| Alerta | Dispara quando, nos últimos 5 min | Causa provável |
+|---|---|---|
+| `CameraImagemBorrada` | mais de 30% das imagens com nitidez < 15 | foco, lente suja |
+| `CameraImagemEscura` | mais de 30% com luminância < 100 | pouca luz, câmera coberta |
+| `CameraImagemEstourada` | mais de 30% com mais de 1% dos pixels estourados | reflexo, sol na lente |
+
+Para não alertar à toa, cada regra exige pelo menos 5 imagens e precisa durar
+1 minuto. A regra "vagas ≠ 7" ficou de fora: a referência são fotos de
+celular de perto (só 27% mostram as 7 vagas). Vale ativar quando a referência
+for refeita com fotos da câmera fixa.
+
+O e-mail vai por padrão para o Mailpit (local, sem conta), com o assunto
+`[BLU] ALERTA: ...` ou `[BLU] Resolvido: ...`, o percentual de imagens
+afetadas e links para o Grafana.
+
+</details>
+
+<details>
+<summary><b>Conjunto de referência e drift do log (<code>just analisar</code>)</b></summary>
+
+`referencia/referencia.jsonl` passa as 245 fotos de treino pelas mesmas
+funções do log e pelo modelo; `referencia/resumo.json` traz os percentis de
+cada variável. Os dois são versionados (refazer com `just referencia`).
+
+O `just analisar` compara o log com a referência, variável a variável: KS
+(`scipy.stats.ks_2samp`), PSI com 10 faixas pelos quantis da referência, e
+histograma e boxplot em `analise/`. Com a carga padrão, o PSI aponta drift em
+quase tudo, porque as 3 fotos de `samples/` não representam as 245 de treino.
+
+</details>
+
+---
+
+## 5. Estatísticas de monitoramento (AV2 Parte 2)
+
+Pedidos reais ao serviço para medir: os percentis do tempo de resposta de
+`POST /prever_ocupacao`, e o drift entre um conjunto de **referência** e um de
+**produção** numa variável de entrada (`nitidez`, por KS) e numa de saída
+(`ocupadas`, por PSI).
+
+- **Relatório de entrega (2 páginas):** [`docs/relatorio_av2.pdf`](docs/relatorio_av2.pdf)
+- **Relatório gerado pelo script:** [`estatisticas/relatorio.md`](estatisticas/relatorio.md)
+- **Scripts e manual de uso:** [`scripts/README.md`](scripts/README.md)
+- **Como rodar:** `uv run just av2` (ver [seção 2](#2-como-executar))
+
+<details>
+<summary><b>Os dois conjuntos</b></summary>
+
+| Conjunto | Imagens | Origem |
+|---|---:|---|
+| Referência | 245 | fotos de treino do modelo (`train-maquete/images`): celular, de perto |
+| Produção | 120 | 40 variações de cada uma das 3 fotos de `samples/` (maquete inteira vista de cima, como a câmera fixa) |
+
+As variações simulam um dia de operação: brilho e contraste, rotação de até
+±3°, desfoque leve (e forte em 12 imagens, como lente suja), ruído e JPEG com
+qualidade de 60 a 95. Os 365 pedidos voltaram com status 200.
+
+</details>
+
+<details>
+<summary><b>Tempo de resposta: p90, p95 e p99</b></summary>
+
+Um pedido por vez, serviço em Docker e CPU, tempo medido no cliente, 3
+pedidos de aquecimento descartados.
+
+| Conjunto | n | p50 | p90 | p95 | p99 | máx. | IC 95% do p95 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| referência | 245 | 76,1 | 109,8 | 125,1 | 144,2 | 261,3 | 116,9 a 132,2 |
+| produção | 120 | 78,4 | 116,7 | 126,3 | 136,3 | 138,7 | 116,7 a 132,0 |
+| **todos** | **365** | **76,9** | **114,7** | **125,6** | **142,9** | **261,3** | **120,1 a 131,5** |
+
+Valores em ms.
+
+- **SLA atendido com folga:** 95% dos pedidos levaram até 126 ms, cerca de um
+  terço de um SLA de exemplo de 400 ms.
+- **Cauda curta:** p90 e p99 ficam perto do p95. Com n = 365, o p99 é o 4º ou
+  5º maior tempo e varia muito entre rodadas; o p95 é mais estável.
+- **Percentil, e não média:** a distribuição é assimétrica à direita; a média
+  (82 ms) não diz quantos pedidos passaram de um limite.
+- **O estado da máquina pesa:** uma rodada logo após ligar o Docker deu p95 de
+  224 ms. Os números acima são de uma segunda rodada, com o ambiente estável.
+
+</details>
+
+<details>
+<summary><b>Boxplot e gráfico de violino</b></summary>
+
+![Boxplot e violino do tempo de resposta](estatisticas/latencia_boxplot_violino.png)
+
+- **Boxplot:** caixa estreita (metade dos pedidos entre 71 e 86 ms) e cauda só
+  para cima; 14% dos pedidos aparecem como atípicos acima do bigode.
+- **O violino mostra o que o boxplot esconde:** os "atípicos" formam um
+  segundo grupo, entre 110 e 140 ms. Nesses pedidos o modelo leva o mesmo
+  tempo; os ~60 ms extras acontecem fora da inferência, em rajadas. A causa
+  provável é disputa de CPU na máquina (não confirmada). **É esse grupo que
+  define o p95.**
+- **Grupo rápido (~57 ms) só na referência:** as 45 fotos com proporção de 1:2
+  ou mais estreita viram uma matriz menor no modelo, e a inferência cai de
+  ~52 para 37 ms.
+
+</details>
+
+<details>
+<summary><b>Entrada: <code>nitidez</code> (contínua → KS)</b></summary>
+
+| Conjunto | Q1 | mediana | Q3 |
+|---|---:|---:|---:|
+| referência | 105,0 | 148,9 | 300,9 |
+| produção | 141,3 | 221,3 | 311,7 |
+
+**D = 0,253** (D crítico para α = 0,05: 0,151), p-valor = 5·10⁻⁵ → **as
+distribuições são diferentes.** As fotos de produção são mais nítidas: a
+vista de cima mostra as linhas das 7 vagas por inteiro.
+
+![Nitidez](estatisticas/nitidez.png)
+
+</details>
+
+<details>
+<summary><b>Saída: <code>ocupadas</code> (discreta, 0 a 7 → PSI)</b></summary>
+
+`ocupadas` tem 8 valores possíveis, muito abaixo dos 100 que o enunciado usa
+como limite para tratar uma variável como contínua; por isso o PSI, com uma
+faixa por valor.
+
+| ocupadas | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| referência | 13% | 28% | 36% | 11% | 9% | 2% | 0% | 0% |
+| produção | 33% | 0% | 0% | 0% | 33% | 0% | 0% | 33% |
+
+**PSI = 14,4 → drift** (< 0,1 estável; 0,1 a 0,25 moderado; > 0,25 drift). O
+número é inflado porque as categorias vazias recebem 10⁻⁶ para o logaritmo
+existir; a conclusão não muda.
+
+![Ocupadas](estatisticas/ocupadas.png)
+
+**Interpretação:** o drift vem da diferença de cenário, não de erro do
+modelo. As fotos de treino mostram em geral 1 ou 2 vagas; as de produção, a
+maquete inteira (0, 4 ou 7 ocupadas, conforme a cena). O modelo deu a mesma
+resposta nas 40 variações de cada cena. O próximo passo é refazer a
+referência com fotos da câmera fixa.
+
+</details>
+
+<details>
+<summary><b>Dashboard ao vivo no Grafana (no lugar do Streamlit)</b></summary>
+
+O contêiner `estatisticas` roda o
+[`scripts/exportador_drift.py`](scripts/exportador_drift.py): a cada 10 s, lê
+o log, compara os **últimos 100 pedidos** com a referência (KS da nitidez,
+PSI de ocupadas), calcula os percentis exatos da latência e publica tudo para
+o Prometheus. O painel **BLU - Estatísticas (AV2)** mostra:
+
+- cartões com p95 exato e o veredito "estável" ou "DRIFT" para KS e PSI;
+- percentis e um **boxplot da latência ao longo do tempo**;
+- KS contra o D crítico e PSI com os limites 0,1 e 0,25;
+- quartis da nitidez e distribuição de vagas ocupadas, referência × janela.
+
+| Últimos 100 pedidos vindos de | KS | D crítico | PSI | Painel |
+|---|---:|---:|---:|---|
+| fotos de referência | 0,118 | 0,161 | 0,019 | estável / estável |
+| fotos de produção | 0,311 | 0,161 | 15,3 | DRIFT / DRIFT |
+
+O violino não existe no Grafana; está no relatório. O painel mede a latência
+no servidor, e o relatório, no cliente.
+
+</details>
+
+---
+
+## 6. Estrutura do repositório
+
+<details>
+<summary><b>Ver a árvore de arquivos</b></summary>
 
 ```
-src/blu_service/
-  model.py         - carrega best.pt e roda a inferência (ultralytics YOLO)
-  logic.py         - regra de negócio: classe → estado_vaga, agregação, limiar
-  render.py        - desenha o ResultadoOcupacao sobre a imagem (endpoint de imagem)
-  service.py       - endpoints BentoML (/prever_ocupacao, /prever_ocupacao_imagem)
-  monitoramento.py - log em arquivo, nitidez/iluminação da imagem e métricas blu_*
-tests/
-  test_logic.py         - testes da regra de negócio (rápidos, sem carregar o modelo)
-  test_render.py        - testes do desenho das anotações (rápidos, sem carregar o modelo)
-  test_monitoramento.py - características da imagem, formato do log, rotação e middleware
-scripts/
-  gerar_carga.py      - carga no serviço (just carga), com imagens degradadas opcionais
-  gerar_referencia.py - conjunto de referência a partir das fotos de treino (just referencia)
-  analisar_log.py     - log × referência: KS, PSI, histogramas e boxplots (just analisar)
-  exportar_metrics.py - foto do /metrics em planilha com fórmulas (just planilha)
-referencia/       - conjunto de referência (245 fotos de treino) e resumo com percentis
-monitoramento/
-  prometheus.yml  - coleta do /metrics e ligação com o Alertmanager
-  alertas.yml     - regras de alerta de qualidade da imagem (câmera)
-  alertmanager/   - configuração do Alertmanager e modelo do e-mail de alerta
-  grafana/        - fonte de dados e painel do Grafana (provisionados)
-docs/             - metrics.md (como ler o /metrics), planilha e screenshot do Grafana
-docker-compose.yml - sobe o serviço (3000), Prometheus (9090), Grafana (3001),
-                     Alertmanager (9093) e Mailpit (8025)
-.env.alertas.example - modelo para mandar os alertas a um e-mail de verdade
-samples/          - 3 imagens de exemplo (maquete inteira, vista de cima) + 1 arquivo
-                    inválido, para os testes da seção 4
-best.pt           - pesos do modelo (versionado; ver seção 5)
-bentofile.yaml    - manifesto de build/containerização do BentoML
-justfile          - atalhos: serve, demo, lint, test, docker, docker-run, up, down,
-                    monitor-up, carga, planilha, analisar, referencia
-requirements.txt  - instala só o uv via pip (não as dependências do serviço)
+src/blu_service/      serviço: service.py (endpoints), model.py, logic.py (regra de negócio),
+                      render.py (imagem anotada), monitoramento.py (log, nitidez, métricas blu_*)
+tests/                testes (pytest), sem carregar o modelo
+scripts/              estatísticas da AV2, câmera simulada, exportadores do Grafana (drift e
+                      estacionamento), carga, referência, análise e planilha (ver scripts/README.md)
+referencia/           conjunto de referência (245 fotos de treino) e resumo com percentis
+estatisticas/         respostas da AV2 (CSV), relatorio.md e gráficos
+monitoramento/        prometheus.yml, alertas.yml, alertmanager/, grafana/ (2 dashboards),
+                      exportador/ (Dockerfile dos exportadores), grafana/img/ (fundo do mapa)
+docs/                 metrics.md, analise_metrics.xlsx, relatorio_av2.pdf (e .html de origem)
+samples/              3 fotos de exemplo + 1 arquivo inválido
+best.pt               pesos do modelo
+bentofile.yaml        build da imagem do BentoML
+docker-compose.yml    serviço, Prometheus, Grafana, Alertmanager, Mailpit e exportador
+justfile              atalhos (just --list)
+requirements.txt      instala só o uv
+.env.alertas.example  modelo para mandar os alertas a um e-mail real
 ```
+
+</details>
+
+---
+
+## 7. Diferenciais
+
+- **Contêiner Docker:** `just docker` gera a imagem do serviço e `just up`
+  sobe o serviço com todo o monitoramento. A imagem usa o PyTorch só para CPU,
+  bem menor que a versão com GPU.
+- Prometheus e Grafana com dois painéis prontos.
+- Alertas por e-mail quando as imagens indicam problema na câmera.
+- Métrica de nitidez e métricas próprias `blu_*` no `/metrics`.
+- KS e PSI calculados ao vivo sobre o log (exportador de drift).
+- `X-Request-ID` em cada resposta, ligando o pedido à sua linha no log.
+- `ruff` em CI (`.github/workflows/ci.yml`) e testes com pytest.
 
 ## 8. Uso de IA
 
-Utilização do Claude Opus 5.5 para criação inicial do esqueleto do código e correção de erros, e utilização do Copilot do VS Code para verificar o funcionamento de algumas funcionalidades do projeto.
+Utilização do Claude Opus 5.5 para criação inicial do esqueleto do código e
+correção de erros, e do Copilot do VS Code para verificar o funcionamento de
+algumas funcionalidades do projeto.
 
-## Diferenciais implementados
+## 9. Licença
 
-- **Container Docker**: `uv run just docker` empacota o Bento e gera a imagem
-  via `python -m bentoml build` + `python -m bentoml containerize ...
-  --image-tag blu_service:latest` (o `--image-tag` fixa o nome da imagem; sem
-  ele, cada build gera uma tag com hash aleatório). Depois,
-  `uv run just docker-run` (ou `docker run --rm -p 3000:3000
-  blu_service:latest`) sobe o container.
-  O `bentofile.yaml` instala as bibliotecas de sistema que o OpenCV (puxado
-  pela ultralytics) exige em imagem slim — sem elas o container falha com
-  `libxcb.so.1: cannot open shared object file` — e aponta o `torch` para o
-  índice CPU-only do PyTorch. Essa segunda parte importa: no Linux, o wheel
-  padrão do `torch` no PyPI traz suporte a GPU e arrasta ~2,4 GB de
-  dependências NVIDIA/CUDA (cudnn, cublas, nccl, triton…) que este serviço
-  nunca usa, já que a inferência roda em CPU. Com o índice CPU-only, os
-  downloads do container caem de **3,2 GB para ~0,35 GB** (de 111 para 90
-  pacotes), e o build fica proporcionalmente mais rápido.
-- Comando único do clone à predição: `uv sync && just serve`.
-- Proveniência do modelo documentada (seção 5).
-- `ruff` rodando em CI (`.github/workflows/ci.yml`).
-- O health check padrão `healthz` do BentoML verifica a disponibilidade do serviço.
-- **Monitoramento além do pedido** (seção 6):
-  - Prometheus e Grafana com painel pronto;
-  - alertas por e-mail (Alertmanager) quando as imagens indicam problema na câmera;
-  - métrica de nitidez para detectar câmera fora de foco ou lente suja;
-  - métricas próprias `blu_*` no `/metrics`;
-  - `X-Request-ID` em cada resposta, que liga o pedido à sua linha no log;
-  - conjunto de referência versionado e análise KS/PSI de verificação.
+**GNU AGPL v3.0** (ver [LICENSE](LICENSE)): `best.pt` deriva dos pesos
+`yolov8n-obb.pt` da ultralytics, distribuídos sob AGPL-3.0.
