@@ -675,7 +675,8 @@ no servidor, e o relatório, no cliente.
 src/blu_service/      serviço: service.py (endpoints), model.py, logic.py (regra de negócio),
                       render.py (imagem anotada), monitoramento.py (log, nitidez, métricas blu_*)
 tests/                testes (pytest), sem carregar o modelo
-scripts/              carga, referência, análise, planilha e estatísticas da AV2 (ver scripts/README.md)
+scripts/              estatísticas da AV2, câmera simulada, exportadores do Grafana (drift e
+                      estacionamento), carga, referência, análise e planilha (ver scripts/README.md)
 referencia/           conjunto de referência (245 fotos de treino) e resumo com percentis
 estatisticas/         respostas da AV2 (CSV), relatorio.md e gráficos
 monitoramento/        prometheus.yml, alertas.yml, alertmanager/, grafana/ (2 dashboards),

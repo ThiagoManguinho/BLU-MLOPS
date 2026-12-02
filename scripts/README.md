@@ -4,6 +4,20 @@ Rode tudo a partir da raiz do repositório, com `uv run python scripts/<script>.
 ou pelo atalho do `just` indicado. Os scripts que falam com o serviço precisam
 dele no ar em `http://localhost:3000` (`just up` ou `just serve`).
 
+| Script | Para que serve | Comando |
+|---|---|---|
+| [`gerar_producao.py`](#gerar_producaopy-conjunto-de-produção) | gera as 120 imagens do conjunto de produção | `just gerar-producao` |
+| [`submeter_conjunto.py`](#submeter_conjuntopy-envia-um-conjunto-e-registra-as-respostas) | envia um conjunto ao serviço e grava tempo e respostas | `just submeter <conjunto> <pasta>` |
+| [`relatorio_estatisticas.py`](#relatorio_estatisticaspy-relatório) | percentis, boxplot/violino, KS e PSI | `just estatisticas` |
+| [`exportador_drift.py`](#exportador_driftpy-ks-psi-e-percentis-ao-vivo) | KS, PSI e percentis ao vivo para o Grafana | contêiner `estatisticas` |
+| [`simular_camera.py`](#simular_camerapy-câmera-simulada-just-simular) | câmera simulada para o painel de estacionamento | `just simular` |
+| [`exportador_estacionamento.py`](#exportador_estacionamentopy-estado-das-vagas-para-o-grafana) | estado de cada vaga para o Grafana | contêiner `estacionamento` |
+| [`gerar_carga.py`](#gerar_cargapy-carga-de-teste-just-carga) | carga de teste, com erros e imagens degradadas | `just carga` |
+| [`gerar_referencia.py`](#gerar_referenciapy-conjunto-de-referência-just-referencia) | conjunto de referência a partir das fotos de treino | `just referencia` |
+| [`analisar_log.py`](#analisar_logpy-log--referência-just-analisar) | KS e PSI de todas as variáveis do log | `just analisar` |
+| [`exportar_metrics.py`](#exportar_metricspy-planilha-do-metrics-just-planilha) | planilha do `/metrics` | `just planilha` |
+| `_estatisticas.py`, `_estacionamento.py`, `_leitor_log.py`, `_variaveis.py` | módulos auxiliares, importados pelos scripts acima | — |
+
 ## Estatísticas da AV2 (percentis, KS e PSI)
 
 Fluxo completo: `uv run just av2`, que roda os três primeiros scripts abaixo
@@ -167,6 +181,14 @@ O primeiro tem o mapa das 7 vagas (`CENTROS`), a associação detecção → vag
 dois exportadores.
 
 ## Monitoramento (AV2 Parte 1)
+
+### `_variaveis.py`
+
+Lista das variáveis numéricas do log (`VARIAVEIS`: nome, seção da linha e
+chave) e a função `valor`, que lê cada uma de uma linha do log. Usado pelo
+`gerar_referencia.py` e pelo `analisar_log.py`, para a referência e o log
+serem comparados variável a variável. Para monitorar uma variável nova, basta
+acrescentá-la a essa lista.
 
 ### `gerar_carga.py`: carga de teste (`just carga`)
 
